@@ -1,8 +1,8 @@
 // 交換の申し込みはメールで受け取る（サーバーなし・0円）。送信元のアドレスに、ゆうたがAmazonギフトカードを送る
 // shortcut: 申し込みの中身はスマホの申告を信じるだけ。利用者が増えて手作業で確認しきれなくなったら、サーバーで受け付ける形に変える
 
-// アプリ専用に作ったメールアドレスを入れる（個人のアドレスは入れない）。空のあいだは交換ボタンが押せない
-export const EXCHANGE_EMAIL = '';
+// 交換の受付用（アプリ専用のアドレス）。空にすると交換ボタンが押せなくなる
+export const EXCHANGE_EMAIL = 'pointgame@muse.ai';
 
 export const TRADEMARK = 'Amazon、Amazon.co.jpおよびそれらのロゴはAmazon.com, Inc.またはその関連会社の商標です。';
 
