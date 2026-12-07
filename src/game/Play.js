@@ -1,8 +1,9 @@
 // プレイ画面。毎コマ engine の step を呼んで、絵をかきなおす
+// 演出（光・ゆれ・紙ふぶき・大きい文字・RUSHの背景）は、engine が world に書いたものをここで描くだけ
 import { useEffect, useReducer, useRef } from 'react';
-import { View, Text, PanResponder, StyleSheet } from 'react-native';
+import { View, Text, PanResponder, StyleSheet, Vibration } from 'react-native';
 import { createWorld, step } from './engine.js';
-import { STAGE, bossOf } from './data.js';
+import { STAGE, RUSH, bossOf, tierOf, comboMul } from './data.js';
 import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip } from './sprites.js';
 
 // 背景の星（毎回同じ並び）
@@ -13,12 +14,18 @@ const STARS = Array.from({ length: 36 }, (_, i) => ({
   sp: 20 + (i % 3) * 25,
 }));
 
+// 虹色（時間でくるくる変わる）
+const rainbow = (t, k = 0) => `hsl(${Math.floor((t * 240 + k) % 360)}, 95%, 62%)`;
+const paint = (c, t, k = 0) => (c === 'rainbow' ? rainbow(t, k) : c);
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
 export default function Play({ width, height, stage, save, onEnd }) {
   const world = useRef(null);
   if (!world.current) world.current = createWorld({ width, height, stage, save });
   const [, redraw] = useReducer((x) => x + 1, 0);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
+  const lastBuzz = useRef({ n: 0, at: 0 });
 
   // 画面を押したまま左右にスライドすると、自機が同じだけ動く（指で自機が隠れない）
   const dragStart = useRef(0);
@@ -27,7 +34,11 @@ export default function Play({ width, height, stage, save, onEnd }) {
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => { dragStart.current = world.current.player.x; },
+      onPanResponderGrant: () => {
+        const w = world.current;
+        dragStart.current = w.player.x;
+        if (w.phase === 'clear' && w.phaseT > 0.6) w.skip = true; // クリアの集計はタップでとばせる
+      },
       onPanResponderMove: (_, g) => { world.current.targetX = dragStart.current + g.dx * 1.3; },
     }),
   ).current;
@@ -41,9 +52,20 @@ export default function Play({ width, height, stage, save, onEnd }) {
       last = now;
       const w = world.current;
       step(w, dt);
+      // 大きいできごとのときだけ、スマホをふるわせる（連続しすぎないように0.3秒あける）
+      if (w.buzz !== lastBuzz.current.n) {
+        lastBuzz.current.n = w.buzz;
+        if (w.rt - lastBuzz.current.at > 0.3) {
+          lastBuzz.current.at = w.rt;
+          try { Vibration.vibrate(); } catch {}
+        }
+      }
       if (w.done && !ended) {
         ended = true;
-        onEndRef.current({ stage, cleared: w.done.cleared, coinsGot: w.coinsGot, bonus: w.bonus, score: w.score, kills: w.kills });
+        onEndRef.current({
+          stage, cleared: w.done.cleared, coinsGot: w.coinsGot, bonus: w.bonus, ndBonus: w.ndBonus, score: w.score, kills: w.kills,
+          maxCombo: w.maxCombo, rushCount: w.rushCount, goldKilled: w.goldKilled, noDamage: w.hurtCount === 0,
+        });
         return;
       }
       redraw();
@@ -57,81 +79,109 @@ export default function Play({ width, height, stage, save, onEnd }) {
   const p = w.player;
   const blink = p.inv > 0 && Math.floor(w.t * 12) % 2 === 0;
   const bdef = bossOf(stage);
+  const rt = w.rt;
+  const mood = w.phase === 'clear' ? 'clear' : w.rushLevel === 2 ? 'super' : w.rushLevel === 1 ? 'rush' : 'normal';
+  const strobe = Math.pow(Math.max(0, Math.sin(rt * Math.PI * 2 * 2.5)), 6);
+  const beat = Math.pow(Math.max(0, Math.sin(rt * Math.PI * 2 * 1.6)), 8); // 心臓の鼓動
+  const sx = Math.sin(rt * 83) * w.shake;
+  const sy = Math.cos(rt * 71) * w.shake;
+  const tier = tierOf(w.combo);
+  const topLine = w.boss ? 64 : 30;
 
   return (
     <View style={[st.root, { width, height }]} {...pan.panHandlers}>
+      {/* 背景：RUSH はピンクの点滅、SUPER は虹、クリアは金の光線、ボス接近は赤い鼓動 */}
+      {mood === 'rush' && <View pointerEvents="none" style={[st.fill, { backgroundColor: '#5a0050', opacity: 0.5 + 0.3 * strobe }]} />}
+      {mood === 'super' && <View pointerEvents="none" style={[st.fill, { backgroundColor: rainbow(rt * 0.3), opacity: 0.22 + 0.18 * strobe }]} />}
+      {w.phase === 'warning' && <View pointerEvents="none" style={[st.fill, { backgroundColor: '#ff0022', opacity: 0.08 + 0.3 * beat }]} />}
+      {mood !== 'normal' && (
+        <Rays
+          cx={width / 2}
+          cy={mood === 'clear' ? height * 0.3 : height * 0.42}
+          size={Math.max(width, height) * 1.7}
+          t={rt}
+          count={mood === 'clear' ? 10 : 9}
+          color={mood === 'clear' ? '#ffe14d' : '#ffffff'}
+          rainbow={mood === 'super'}
+          opacity={mood === 'clear' ? 0.16 : 0.08 + 0.14 * strobe}
+        />
+      )}
+
+      {/* 星。金ピーマンの前ぶれ（違和感）のときだけ金色に光る */}
       {STARS.map((s, i) => (
         <View
           key={i}
-          style={[st.star, { width: s.s, height: s.s, left: (s.x / 100) * width, top: ((s.y / 100) * height + w.t * s.sp) % height }]}
+          style={[
+            st.star,
+            { width: s.s, height: s.s, left: (s.x / 100) * width, top: ((s.y / 100) * height + w.t * s.sp * (w.rushLevel ? 2.5 : 1)) % height },
+            w.omen > 0 && { backgroundColor: '#ffd400', width: s.s + 2, height: s.s + 2, opacity: 0.5 + 0.5 * Math.sin(rt * 30 + i) },
+          ]}
         />
       ))}
 
-      {w.coins.map((c) => (
-        <View key={c.id} style={[st.abs, { left: c.x - 8, top: c.y - 8 }]}><Coin /></View>
-      ))}
-      {w.items.map((it) => (
-        <View key={it.id} style={[st.abs, { left: it.x - 12, top: it.y - 13 }]}><Item kind={it.kind} /></View>
-      ))}
+      {/* 暗転（ボスを倒した瞬間のタメ） */}
+      {w.dark > 0.01 && <View pointerEvents="none" style={[st.fill, { backgroundColor: '#000', opacity: w.dark }]} />}
 
-      {w.enemies.map((e) => (
-        <View
-          key={e.id}
-          style={[
-            st.abs,
-            { left: e.x - 20, top: e.y - 20, opacity: e.flash > 0 ? 0.55 : 1 },
-            e.boss && { transform: [{ scale: 2.6 }] },
-          ]}
-        >
-          <Veggie type={e.type} boss={e.boss} />
-        </View>
-      ))}
+      {/* ここから下は画面のゆれといっしょに動く */}
+      <View pointerEvents="none" style={[st.fill, { transform: [{ translateX: sx }, { translateY: sy }] }]}>
+        {w.coins.map((c) => (
+          <View key={c.id} style={[st.abs, { left: c.x - 8, top: c.y - 8 }]}><Coin /></View>
+        ))}
+        {w.items.map((it) => (
+          <View key={it.id} style={[st.abs, { left: it.x - 12, top: it.y - 13 }]}><Item kind={it.kind} /></View>
+        ))}
 
-      {w.bullets.map((b) => (
-        <View key={b.id} style={[st.abs, bulletStyle(b)]} />
-      ))}
-      {w.ebullets.map((b) => (
-        <View key={b.id} style={[st.abs, st.ebullet, { left: b.x - 6, top: b.y - 6 }]} />
-      ))}
-
-      {w.phase !== 'dead' || w.phaseT < 0.2 ? (
-        <>
-          {w.stats.crew.map((cr, i) =>
-            cr ? (
-              <View key={i} style={[st.abs, { left: p.x + (i === 0 ? -32 : 32) - 14, top: p.y - 6 + Math.sin(w.t * 5 + i) * 3, opacity: blink ? 0.4 : 1 }]}>
-                <Onigiri id={cr.id} />
+        {w.enemies.map((e) => {
+          const tremble = e.dying ? Math.sin(rt * 140) * 5 : 0;
+          return (
+            <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20 }]}>
+              {e.gold && <View style={[st.goldGlow, { opacity: 0.5 + 0.5 * Math.sin(rt * 12), transform: [{ scale: 1 + 0.2 * Math.sin(rt * 8) }] }]} />}
+              <View style={[{ opacity: e.flash > 0 ? 0.55 : 1 }, e.boss && { transform: [{ scale: 2.6 }] }]}>
+                <Veggie type={e.gold ? 'gold' : e.type} boss={e.boss} />
               </View>
-            ) : null,
-          )}
-          <View style={[st.abs, { left: p.x - 26, top: p.y - 30 }]}>
-            <Cooker flame={Math.floor(w.t * 20) % 2 === 0} hurt={blink} />
-          </View>
-        </>
-      ) : null}
+            </View>
+          );
+        })}
 
-      {w.fx.map((f) =>
-        f.kind === 'boom' ? (
-          <View
-            key={f.id}
-            style={[
-              st.abs,
-              st.boom,
-              (() => {
-                const r = (f.big ? 70 : 22) * (0.4 + f.t / f.life);
-                return { left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, opacity: 1 - f.t / f.life };
-              })(),
-            ]}
-          />
-        ) : (
-          <Text key={f.id} style={[st.abs, st.pop, { left: f.x - 60, top: f.y - f.t * 40, opacity: 1 - f.t / f.life }]}>
-            {f.text}
-          </Text>
-        ),
-      )}
+        {w.bullets.map((b) => (
+          <View key={b.id} style={[st.abs, bulletStyle(b, w.rushLevel)]} />
+        ))}
+        {w.ebullets.map((b) => (
+          <View key={b.id} style={[st.abs, st.ebullet, { left: b.x - 6, top: b.y - 6 }]} />
+        ))}
+
+        {w.phase !== 'dead' || w.phaseT < 0.2 ? (
+          <>
+            {w.rushLevel > 0 && (
+              <View
+                style={[
+                  st.aura,
+                  { left: p.x - 34, top: p.y - 36, borderColor: w.rushLevel === 2 ? rainbow(rt) : '#ff7ef0', transform: [{ scale: 1 + 0.15 * strobe }] },
+                ]}
+              />
+            )}
+            {w.stats.crew.map((cr, i) =>
+              cr ? (
+                <View key={i} style={[st.abs, { left: p.x + (i === 0 ? -32 : 32) - 14, top: p.y - 6 + Math.sin(w.t * 5 + i) * 3, opacity: blink ? 0.4 : 1 }]}>
+                  <Onigiri id={cr.id} />
+                </View>
+              ) : null,
+            )}
+            <View style={[st.abs, { left: p.x - 26, top: p.y - 30 }]}>
+              <Cooker flame={Math.floor(w.t * 20) % 2 === 0} hurt={blink} />
+            </View>
+          </>
+        ) : null}
+
+        {w.fx.map((f) => <Fx key={f.id} f={f} rt={rt} />)}
+      </View>
+
+      {/* 画面全体のフラッシュ */}
+      {w.flash && <View pointerEvents="none" style={[st.fill, { backgroundColor: paint(w.flash.color, rt), opacity: Math.min(0.85, w.flash.a) }]} />}
 
       {/* 上の表示（HUD） */}
       <View style={st.hud} pointerEvents="none">
-        <Text style={st.hp}>
+        <Text style={[st.hp, p.hp === 1 && { opacity: 0.4 + 0.6 * beat }]}>
           {'♥'.repeat(Math.max(0, p.hp))}
           <Text style={st.hpEmpty}>{'♥'.repeat(Math.max(0, w.stats.maxHp - Math.max(0, p.hp)))}</Text>
         </Text>
@@ -141,7 +191,31 @@ export default function Play({ width, height, stage, save, onEnd }) {
         <Text style={st.hudText}>米 {w.coinsGot}</Text>
         <Text style={st.hudText}>{w.score}点</Text>
       </View>
-      {p.power > 0 && <Text style={st.power}>ふりかけ {Math.ceil(p.power)}秒</Text>}
+      {p.power > 0 && <Text style={[st.power, { top: topLine }]}>ふりかけ {Math.ceil(p.power)}秒</Text>}
+
+      {/* 炊きあがりRUSH の残り時間 */}
+      {w.rushLevel > 0 && (
+        <View style={[st.rushBar, { top: topLine }]} pointerEvents="none">
+          <Text style={[st.rushText, { color: w.rushLevel === 2 ? rainbow(rt) : '#ff7ef0' }]}>
+            {w.rushLevel === 2 ? 'SUPER RUSH' : '炊きあがりRUSH'} {w.rush.toFixed(1)}秒　+{w.rushScore}
+          </Text>
+          <View style={st.barBg}>
+            <View style={[st.rushFill, { width: `${clamp01(w.rush / RUSH.maxTime) * 100}%`, backgroundColor: w.rushLevel === 2 ? rainbow(rt, 120) : '#ff7ef0' }]} />
+          </View>
+        </View>
+      )}
+
+      {/* コンボ（色は 白→青→緑→赤→金→虹）と、RUSHまでのゲージ */}
+      {w.combo >= 3 && w.phase !== 'clear' && w.phase !== 'finish' && (
+        <View style={[st.comboBox, { top: topLine + 30 }]} pointerEvents="none">
+          <Text style={[st.comboNum, { color: paint(tier.color, rt), transform: [{ scale: 1 + 0.5 * w.comboBump }] }]}>{w.combo}</Text>
+          <Text style={[st.comboLabel, { color: paint(tier.color, rt, 60) }]}>COMBO　点x{comboMul(w.combo)}</Text>
+          {w.rushLevel === 0 && <RushGauge combo={w.combo - w.rushBase} rt={rt} />}
+          {w.rushLevel === 1 && w.combo >= RUSH.superAt - 10 && (
+            <Text style={[st.near, { color: rainbow(rt) }]}>SUPERまで あと{RUSH.superAt - w.combo}!</Text>
+          )}
+        </View>
+      )}
 
       {w.boss && (
         <View style={st.bossBar} pointerEvents="none">
@@ -151,7 +225,13 @@ export default function Play({ width, height, stage, save, onEnd }) {
             <AttrChip attr={bdef.weak} small />
           </View>
           <View style={st.barBg}>
-            <View style={[st.barFill, { width: `${Math.max(0, (w.boss.hp / w.boss.maxHp) * 100)}%` }]} />
+            <View
+              style={[
+                st.barFill,
+                { width: `${Math.max(0, (w.boss.hp / w.boss.maxHp) * 100)}%` },
+                w.bossLow && { backgroundColor: Math.floor(rt * 10) % 2 ? '#ff4d6d' : '#ffe14d' },
+              ]}
+            />
           </View>
         </View>
       )}
@@ -165,20 +245,138 @@ export default function Play({ width, height, stage, save, onEnd }) {
       {w.wave <= 1 && w.phaseT < 3.5 && w.phase === 'waves' && (
         <View style={st.center} pointerEvents="none">
           <Text style={st.hint}>押したまま 左右にスライド！</Text>
-          <Text style={st.hintSub}>弾は自動で出るよ</Text>
+          <Text style={st.hintSub}>弾は自動で出るよ。つづけて倒すとコンボ！</Text>
         </View>
       )}
-      {w.phase === 'clear' && (
-        <View style={st.center} pointerEvents="none">
-          <Text style={st.clear}>ほかほか！</Text>
-          <Text style={st.warnSub}>ステージ{stage} クリア</Text>
-        </View>
-      )}
+
+      {/* 大きい文字（RUSH突入・撃破など） */}
+      {w.slam && <Slam s={w.slam} rt={rt} />}
+
+      {w.phase === 'clear' && <ClearBoard w={w} stage={stage} />}
       {w.phase === 'dead' && (
         <View style={st.center} pointerEvents="none">
           <Text style={st.dead}>保温モードに入った…</Text>
+          {w.maxCombo >= 10 && <Text style={st.warnSub}>最大 {w.maxCombo} コンボ</Text>}
         </View>
       )}
+    </View>
+  );
+}
+
+// 中心から回る光線（kokoro の RaysView を、四角と三角だけでまねしたもの）
+function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
+  const half = ((360 / count) * 0.45) / 2;
+  const bw = (size / 2) * Math.tan((half * Math.PI) / 180);
+  return (
+    <View pointerEvents="none" style={[st.abs, { left: cx - size / 2, top: cy - size / 2, width: size, height: size, opacity, transform: [{ rotate: `${(t * 25) % 360}deg` }] }]}>
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={[st.fill, { transform: [{ rotate: `${(i * 360) / count}deg` }] }]}>
+          <View
+            style={{
+              position: 'absolute', left: size / 2 - bw, top: 0, width: 0, height: 0,
+              borderLeftWidth: bw, borderRightWidth: bw, borderTopWidth: size / 2,
+              borderLeftColor: 'transparent', borderRightColor: 'transparent',
+              borderTopColor: rb ? rainbow(t, (i * 360) / count) : color,
+            }}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// RUSHまであと何コンボか。近づくと赤く点滅して「あと○!」（kokoro の「あと1連でSUPER!」）
+function RushGauge({ combo, rt }) {
+  const prog = clamp01(combo / RUSH.at);
+  const left = RUSH.at - combo;
+  const near = prog >= 0.75;
+  return (
+    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+      <View style={st.gaugeBg}>
+        <View style={[st.gaugeFill, { width: `${prog * 100}%`, backgroundColor: near ? (Math.floor(rt * 8) % 2 ? '#ff3b3b' : '#ffe14d') : '#ff7ef0' }]} />
+      </View>
+      <Text style={[st.near, near && { color: '#ff5252', fontSize: 15 }]}>{near ? `RUSHまで あと${left}!` : 'RUSHゲージ'}</Text>
+    </View>
+  );
+}
+
+function Fx({ f, rt }) {
+  const fade = clamp01((f.life - f.t) / 0.3);
+  if (f.kind === 'boom') {
+    const r = (f.big ? 70 : 22) * (0.4 + f.t / f.life);
+    return <View style={[st.abs, st.boom, { borderColor: f.color || '#ffb347', left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, opacity: 1 - f.t / f.life }]} />;
+  }
+  if (f.kind === 'confetti') {
+    const flip = Math.max(0.15, Math.abs(Math.cos(f.rot * 1.3)));
+    return (
+      <View
+        style={[st.abs, { left: f.x - f.size / 2, top: f.y - f.size * 0.3, width: f.size, height: f.size * 0.6 * flip, backgroundColor: `hsl(${Math.floor(f.hue)}, 90%, 60%)`, opacity: fade, transform: [{ rotate: `${f.rot}rad` }] }]}
+      />
+    );
+  }
+  if (f.kind === 'spark') {
+    const ang = Math.atan2(f.vy, f.vx) + Math.PI / 2;
+    return (
+      <View
+        style={[st.abs, { left: f.x - f.size / 2, top: f.y - f.size * 2, width: f.size, height: f.size * 4, borderRadius: f.size, backgroundColor: `hsl(${Math.floor(f.hue)}, 100%, 72%)`, opacity: fade, transform: [{ rotate: `${ang}rad` }] }]}
+      />
+    );
+  }
+  if (f.kind === 'ember') {
+    const r = f.size * (1 + f.t / f.life);
+    return <View style={[st.abs, { left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: '#fff', borderWidth: 2, borderColor: `hsl(${Math.floor(f.hue)}, 90%, 60%)`, opacity: fade }]} />;
+  }
+  if (f.kind === 'num') {
+    return <Text style={[st.abs, st.num, { left: f.x - 40, top: f.y, color: paint(f.color || '#fff', rt), opacity: fade }, f.small && { fontSize: 11 }]}>{f.text}</Text>;
+  }
+  const size = f.size || 14;
+  const wide = size > 16 ? 300 : 120;
+  return (
+    <Text style={[st.abs, st.pop, { width: wide, left: f.x - wide / 2, top: f.y - f.t * 40, fontSize: size, color: paint(f.color || '#fff', rt), opacity: 1 - f.t / f.life }]}>
+      {f.text}
+    </Text>
+  );
+}
+
+function Slam({ s, rt }) {
+  const k = s.t;
+  const scale = k < 0.14 ? 2.4 - 1.4 * (k / 0.14) : 1 + 0.04 * Math.sin(k * 25) * Math.max(0, 1 - k);
+  const opacity = clamp01((s.life - k) / 0.3);
+  return (
+    <View style={[st.slamBox, { opacity }]} pointerEvents="none">
+      <Text style={[st.slam, { color: paint(s.color, rt), transform: [{ scale }, { rotate: '-5deg' }] }]}>{s.text}</Text>
+      {!!s.sub && <Text style={st.slamSub}>{s.sub}</Text>}
+    </View>
+  );
+}
+
+// クリアの集計：点数がジャラジャラ数え上がって、ボーナスが1行ずつ「タタタン」と出る
+function ClearBoard({ w, stage }) {
+  const t = w.phaseT;
+  const k = clamp01((t - 0.3) / 1.4);
+  const shown = Math.round(w.score * (1 - Math.pow(1 - k, 3)));
+  const newBest = k >= 1 && w.score > w.best;
+  return (
+    <View style={st.clearBox} pointerEvents="none">
+      <Text style={st.clear}>ステージ{stage} クリア！</Text>
+      <Text style={st.scoreCount}>{shown}点</Text>
+      {newBest && <Text style={[st.newBest, { color: rainbow(w.rt), transform: [{ scale: 1 + 0.1 * Math.sin(w.rt * 12) }] }]}>新記録!!</Text>}
+      {t >= 0.6 && (
+      <View style={st.tally}>
+        {w.tally.map((l, i) => {
+          const at = 0.6 + i * 0.3;
+          if (t < at) return null;
+          const pop = 1 + 0.4 * clamp01(1 - (t - at) / 0.15);
+          return (
+            <View key={i} style={[st.tallyRow, { transform: [{ scale: pop }] }]}>
+              <Text style={st.tallyLabel}>{l.label}</Text>
+              <Text style={[st.tallyValue, { color: paint(l.color || '#fff', w.rt) }]}>{l.value}</Text>
+            </View>
+          );
+        })}
+      </View>
+      )}
+      {t > 1 && Math.floor(w.rt * 2.5) % 2 === 0 && <Text style={st.tap}>タップでつぎへ</Text>}
     </View>
   );
 }
@@ -192,8 +390,8 @@ const CREW_BULLET = {
   tenmusu: '#ff9f1c',
 };
 
-function bulletStyle(b) {
-  if (b.kind === 'rice') return { left: b.x - 2.5, top: b.y - 6, width: 5, height: 12, borderRadius: 3, backgroundColor: '#fffaf0' };
+function bulletStyle(b, rush) {
+  if (b.kind === 'rice') return { left: b.x - 2.5, top: b.y - 6, width: 5, height: 12, borderRadius: 3, backgroundColor: rush ? '#ffc4f3' : '#fffaf0' };
   if (b.kind === 'konbu') return { left: b.x - 16, top: b.y - 6, width: 32, height: 12, borderRadius: 6, backgroundColor: CREW_BULLET.konbu, borderWidth: 1, borderColor: '#9fe0b8' };
   if (b.kind === 'tenmusu') return { left: b.x - 5, top: b.y - 12, width: 10, height: 24, borderRadius: 5, backgroundColor: CREW_BULLET.tenmusu, borderWidth: 1, borderColor: '#fff' };
   const d = b.r * 2;
@@ -203,15 +401,39 @@ function bulletStyle(b) {
 const st = StyleSheet.create({
   root: { backgroundColor: '#140a33', overflow: 'hidden' },
   abs: { position: 'absolute' },
+  fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
   star: { position: 'absolute', backgroundColor: '#ffffff99', borderRadius: 2 },
   ebullet: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ff2e63', borderWidth: 2, borderColor: '#ffd1dc' },
-  boom: { borderWidth: 4, borderColor: '#ffb347' },
-  pop: { width: 120, textAlign: 'center', color: '#fff', fontWeight: '900', fontSize: 14, textShadowColor: '#000', textShadowRadius: 3 },
+  boom: { borderWidth: 4 },
+  pop: { textAlign: 'center', fontWeight: '900', textShadowColor: '#000', textShadowRadius: 3 },
+  num: { width: 80, textAlign: 'center', fontWeight: '900', fontSize: 15, textShadowColor: '#000', textShadowRadius: 3 },
+  goldGlow: { position: 'absolute', left: -6, top: -6, width: 52, height: 52, borderRadius: 26, borderWidth: 3, borderColor: '#ffd400', backgroundColor: '#ffd40033' },
+  aura: { position: 'absolute', width: 68, height: 72, borderRadius: 36, borderWidth: 3, opacity: 0.7 },
   hud: { position: 'absolute', top: 6, left: 10, right: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hp: { color: '#ff4d6d', fontSize: 18, fontWeight: '900' },
   hpEmpty: { color: '#ffffff33' },
   hudText: { color: '#fff', fontSize: 14, fontWeight: '800' },
-  power: { position: 'absolute', top: 32, left: 10, color: '#ffe600', fontWeight: '900' },
+  power: { position: 'absolute', left: 10, color: '#ffe600', fontWeight: '900' },
+  rushBar: { position: 'absolute', left: 110, right: 10 },
+  rushText: { fontWeight: '900', fontSize: 13, textAlign: 'right', marginBottom: 2, textShadowColor: '#000', textShadowRadius: 3 },
+  rushFill: { height: 8 },
+  comboBox: { position: 'absolute', right: 10, alignItems: 'flex-end' },
+  comboNum: { fontSize: 40, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4, lineHeight: 44 },
+  comboLabel: { fontSize: 11, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 3 },
+  gaugeBg: { width: 90, height: 6, borderRadius: 3, backgroundColor: '#ffffff22', overflow: 'hidden', marginTop: 3 },
+  gaugeFill: { height: 6 },
+  near: { color: '#ddd', fontSize: 11, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 3 },
+  slamBox: { position: 'absolute', top: '15%', left: 0, right: 0, alignItems: 'center' },
+  slam: { fontSize: 40, fontWeight: '900', textShadowColor: '#000', textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 2 },
+  slamSub: { color: '#fff', fontSize: 14, fontWeight: '800', marginTop: 8, textShadowColor: '#000', textShadowRadius: 3 },
+  clearBox: { position: 'absolute', top: '34%', left: 24, right: 24, alignItems: 'center', gap: 4 },
+  scoreCount: { color: '#fff', fontSize: 34, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6 },
+  newBest: { fontSize: 22, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 3 },
+  tally: { alignSelf: 'stretch', backgroundColor: '#00000066', borderRadius: 12, padding: 10, gap: 6, marginTop: 6 },
+  tallyRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  tallyLabel: { color: '#ddd', fontSize: 13, fontWeight: '700' },
+  tallyValue: { fontSize: 14, fontWeight: '900' },
+  tap: { color: '#fff', fontSize: 13, fontWeight: '800', marginTop: 8 },
   bossBar: { position: 'absolute', top: 32, left: 40, right: 40 },
   bossRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
   bossName: { color: '#fff', fontWeight: '900', fontSize: 13 },
@@ -223,6 +445,6 @@ const st = StyleSheet.create({
   warnSub: { color: '#fff', fontSize: 15, fontWeight: '800', marginTop: 6, textShadowColor: '#000', textShadowRadius: 3 },
   hint: { color: '#fff', fontSize: 20, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
   hintSub: { color: '#ddd', fontSize: 14, marginTop: 4 },
-  clear: { color: '#ffe14d', fontSize: 40, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6, transform: [{ rotate: '-6deg' }] },
+  clear: { color: '#ffe14d', fontSize: 26, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6 },
   dead: { color: '#9fd3ff', fontSize: 24, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
 });

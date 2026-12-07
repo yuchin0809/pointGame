@@ -100,6 +100,16 @@ export const Veggie = memo(function Veggie({ type, boss }) {
         <Face top={12} brow />
       </>
     );
+  } else if (type === 'gold') {
+    // 金ピーマン（めったに来ない。倒すとコメざくざく）
+    body = (
+      <>
+        <View style={[v.pepperStem, { backgroundColor: '#9a6b00' }]} />
+        <View style={[v.pepper, { backgroundColor: '#ffd400', borderColor: '#b8860b' }]} />
+        <View style={v.goldShine} />
+        <Face top={12} brow />
+      </>
+    );
   } else if (type === 'carrot') {
     body = (
       <>
@@ -170,6 +180,7 @@ const v = StyleSheet.create({
   sleepy: { width: 8, height: 2, borderRadius: 1, marginTop: 3 },
   brow: { position: 'absolute', top: 0, width: 9, height: 2.5, backgroundColor: INK },
   pepper: { position: 'absolute', top: 6, left: 3, width: 34, height: 30, borderRadius: 13, backgroundColor: '#35b33c', borderWidth: 2, borderColor: '#17661c' },
+  goldShine: { position: 'absolute', top: 10, left: 8, width: 6, height: 12, borderRadius: 3, backgroundColor: '#fff8c0' },
   pepperStem: { position: 'absolute', top: 0, left: 17, width: 6, height: 9, borderRadius: 2, backgroundColor: '#2f5a1a' },
   carrot: { position: 'absolute', top: 7, left: 6, width: 0, height: 0, borderLeftWidth: 14, borderRightWidth: 14, borderTopWidth: 33, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: '#ff8c1a' },
   leaf: { position: 'absolute', top: 0, width: 5, height: 11, borderRadius: 3, backgroundColor: '#3ec84a' },

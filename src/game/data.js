@@ -61,6 +61,56 @@ export const STAGE = {
 export const hpScale = (stage) => Math.pow(STAGE.hpGrow, stage - 1);
 export const coinValue = (stage) => 1 + Math.floor((stage - 1) / 2);
 
+// ---------- 気持ちよさの仕組み（kokoro の演出を参考にした数字） ----------
+
+// コンボ：前に倒してから window 秒以内に次を倒すとつながる。当たるか、時間切れで切れる
+export const COMBO = {
+  window: 2.0,
+  milestones: [10, 20, 30, 50, 80, 100, 150, 200], // この数になったら「○○COMBO!」
+  mulEvery: 10, // 10コンボごとに点数 +50%（最大 x3）
+  mulStep: 0.5,
+  mulMax: 3,
+};
+export const comboMul = (combo) => Math.min(COMBO.mulMax, 1 + Math.floor(combo / COMBO.mulEvery) * COMBO.mulStep);
+
+// コンボの色（kokoro のリーチの色と同じ順番：白 → 青 → 緑 → 赤 → 金 → 虹）
+export const TIERS = [
+  { at: 0, color: '#ffffff' },
+  { at: 10, color: '#4dc3ff' },
+  { at: 20, color: '#5dff7a' },
+  { at: 30, color: '#ff4d4d' },
+  { at: 50, color: '#ffd400' },
+  { at: 80, color: 'rainbow' },
+];
+export const tierOf = (combo) => TIERS.filter((t) => combo >= t.at).pop();
+
+// 炊きあがりRUSH：コンボが at 回つながると突入。倒すたびに少し延長される
+// 中にいると、弾がふえて・点数とコメが2倍。RUSH中に superAt コンボまで行くと SUPER RUSH（点数3倍）
+export const RUSH = {
+  at: 20,
+  time: 6,
+  extend: 0.3,
+  maxTime: 10,
+  superAt: 60,
+  scoreMul: 2,
+  superScoreMul: 3,
+  coinMul: 2,
+};
+
+// 金ピーマン（めったに来ない）。来る直前に、星が一瞬だけ金色になる（kokoro の「違和感」）
+export const GOLD = {
+  fromWave: 3,
+  chance: 0.09, // 群れ1つごとの確率（1ステージに1回まで）
+  omen: 1.4, // 前ぶれから出てくるまでの秒数
+  hp: 80,
+  speed: 150,
+  coins: 16, // 落とすコメの粒の数
+  score: 500,
+};
+
+// ノーダメージでクリアしたら、クリアボーナスのコメが 1.5 倍
+export const NO_DAMAGE_RATE = 0.5;
+
 // 炊飯器の強化
 export const UPGRADES = {
   pow: { name: '火力', max: 30, cost: (lv) => 100 * lv, text: '炊きあげパワー。メインの弾が強くなる（Lv5とLv12で弾が増える）' },
@@ -79,6 +129,7 @@ export const newSave = () => ({
   upg: { pow: 1, rapid: 1, hp: 1 },
   crew: { ume: 1 }, // 持っている隊員とレベル
   slots: ['ume', null], // 左・右に乗る隊員
+  next: null, // クリアした直後だけ「次に出撃するステージ」が入る（次に開いたとき、格納庫をとばしてすぐ出撃するため）
 });
 
 // セーブデータから「今の強さ」を計算する
