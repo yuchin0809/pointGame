@@ -50,7 +50,7 @@ export const ENEMY_TYPES = {
   greenpea: { name: 'グリーンピース星人', hp: 26, r: 15, speed: 44, minStage: 28, ai: 'bounce' }, // 壁ではね返る弾を撃つ
 };
 // エリート（ステージ25から、ときどき紫のオーラの強いザコが出る）。体力2倍・少し速い・コメ3倍
-export const ELITE = { from: 25, hp: 2, speed: 1.15, coins: 3, chance: (stage) => Math.min(0.4, 0.03 * (stage - 24)) };
+export const ELITE = { from: 25, hp: 1.7, modHp: 1.4, speed: 1.15, coins: 3, chance: (stage) => Math.min(0.4, 0.03 * (stage - 24)) };
 // 隕石（「流星群」のステージだけ）。固くて、こわすとコメがたくさん出る。ぶつかるとダメージ
 export const METEOR = { hp: 40, r: 22, every: 3.0, coins: 6 };
 
@@ -159,7 +159,7 @@ export const MODS = {
   speed: { name: '高速', text: '敵も弾も速い！そのかわり点数1.5倍', color: '#4dc3ff' },
   fever: { name: 'フィーバー', text: '10コンボでRUSH！RUSHも長い', color: '#ff7ef0' },
   ricochet: { name: '跳弾', text: '敵の弾が、左右の壁で1回はね返る', color: '#9fffe0' },
-  elite: { name: '精鋭', text: 'ザコが全部エリート！固いけどコメ3倍', color: '#c77dff' },
+  elite: { name: '精鋭', text: 'ザコが全部エリート！少し固いけどコメ3倍', color: '#c77dff' },
   night: { name: '暗闇', text: '敵が暗くて見えにくい（自分のまわりは見える）', color: '#8aa0ff' },
 };
 export const MOD_FROM = 11;
@@ -203,42 +203,52 @@ export function traitsOf(stage) {
   return out;
 }
 
-// ---------- 味方スキル（ステージが上がると、味方も強くなる）----------
-// unlock: 何ステージから使えるか。そこから every ステージごとにレベルが上がる（最大 max）
+// ---------- 味方スキル（格納庫でコメを使って買う・レベルを上げる）----------
+// unlock: そのステージまで行くと、格納庫で買えるようになる（勝手には強くならない）
+// cost: レベルごとの値段（cost[0] が最初に買う値段、cost[1] が Lv2 にする値段…）。数の個数が最大レベル
 export const ALLY = [
-  { id: 'orbit', name: '回転おにぎり', unlock: 4, every: 6, max: 4, text: '自分のまわりを回って、敵の弾を消す。レベルで数がふえる' },
-  { id: 'guard', name: 'おこげバリア', unlock: 7, every: 6, max: 5, text: '1回だけ攻撃を防ぐ（ちょっと無敵）。時間がたつと また張れる' },
-  { id: 'revenge', name: '反撃のいなほ', unlock: 10, every: 6, max: 5, text: '当たったら、まわりに弾をばらまいて反撃' },
-  { id: 'regen', name: 'ぬくもり回復', unlock: 13, every: 6, max: 5, text: 'ときどきHPが1回復する' },
-  { id: 'crit', name: '会心の一粒', unlock: 16, every: 6, max: 5, text: 'ときどき3倍ダメージ' },
-  { id: 'drone', name: 'ふりかけドローン', unlock: 19, every: 6, max: 5, text: '追いかけ弾を撃つ小さな味方がつく' },
-  { id: 'laser', name: '炊きあげレーザー', unlock: 23, every: 6, max: 5, text: 'ときどき、まっすぐ上へ太いレーザー' },
-  { id: 'steam', name: '湯気フィールド', unlock: 27, every: 6, max: 5, text: '近くの敵の弾がゆっくりになる' },
-  { id: 'bomb', name: '緊急おこげボム', unlock: 31, every: 8, max: 3, text: 'やられそうになったら、自動で画面の弾を全部消す' },
-  { id: 'inv', name: '無敵時間アップ', unlock: 35, every: 6, max: 5, text: '当たったあとの無敵が長くなる' },
-  { id: 'lucky', name: '幸運のおむすび', unlock: 40, every: 6, max: 5, text: 'アイテムと金ピーマンが出やすい' },
+  { id: 'orbit', name: '回転おにぎり', unlock: 4, cost: [200, 600, 1500, 4000], text: '自分のまわりを回って、敵の弾を消す。レベルで数がふえる' },
+  { id: 'guard', name: 'おこげバリア', unlock: 7, cost: [400, 1000, 2500, 5000, 9000], text: '1回だけ攻撃を防ぐ（ちょっと無敵）。時間がたつと また張れる。レベルで早く張れる' },
+  { id: 'revenge', name: '反撃のいなほ', unlock: 10, cost: [600, 1500, 3000, 6000, 11000], text: '当たったら、まわりに弾をばらまいて反撃' },
+  { id: 'regen', name: 'ぬくもり回復', unlock: 13, cost: [900, 2200, 4500, 8500, 15000], text: 'ときどきHPが1回復する。レベルで回復が早くなる' },
+  { id: 'crit', name: '会心の一粒', unlock: 16, cost: [1200, 3000, 6000, 11000, 18000], text: 'ときどき3倍ダメージ。レベルで出やすくなる' },
+  { id: 'drone', name: 'ふりかけドローン', unlock: 19, cost: [1800, 4000, 8000, 14000, 22000], text: '追いかけ弾を撃つ小さな味方がつく' },
+  { id: 'laser', name: '炊きあげレーザー', unlock: 23, cost: [2800, 6000, 11000, 18000, 28000], text: 'ときどき、まっすぐ上へ太いレーザー' },
+  { id: 'steam', name: '湯気フィールド', unlock: 27, cost: [4000, 8000, 14000, 22000, 34000], text: '近くの敵の弾がゆっくりになる' },
+  { id: 'bomb', name: '緊急おこげボム', unlock: 31, cost: [5000, 12000, 25000], text: 'やられそうになったら、自動で画面の弾を全部消す（レベルの回数まで）' },
+  { id: 'inv', name: '無敵時間アップ', unlock: 35, cost: [6000, 11000, 18000, 28000, 42000], text: '当たったあとの無敵が長くなる' },
+  { id: 'lucky', name: '幸運のおむすび', unlock: 40, cost: [7000, 12000, 20000, 32000, 48000], text: 'アイテムと金ピーマンが出やすい' },
 ];
-// そのステージで使える味方スキルとレベル { orbit: 2, guard: 1, ... }
-export function allyOf(stage) {
+export const ALLY_BY_ID = Object.fromEntries(ALLY.map((a) => [a.id, a]));
+// セーブから、いま持っている味方スキルとレベル { orbit: 2, guard: 1, ... }（持っていないものは入らない）
+export function allyOf(save) {
   const out = {};
-  for (const a of ALLY) if (stage >= a.unlock) out[a.id] = Math.min(a.max, 1 + Math.floor((stage - a.unlock) / a.every));
+  for (const a of ALLY) {
+    const lv = Math.min(a.cost.length, (save && save.skills && save.skills[a.id]) || 0);
+    if (lv > 0) out[a.id] = lv;
+  }
   return out;
 }
-// 隊長の気合：ステージ11から、1ステージごとに味方の攻撃力 +3%（敵の固さに少しずつ追いつく）
-export const allyPower = (stage) => 1 + 0.03 * Math.max(0, stage - 10);
+// 次のレベルの値段（もう最大なら null）
+export const allyCost = (a, lv) => (lv < a.cost.length ? a.cost[lv] : null);
 
 // ステージの作り
 export const STAGE = {
   waves: 10, // ザコの群れの数。このあとボス
-  clearBonus: (stage) => 20 + 10 * stage, // クリアしたらもらえるコメ
+  clearBonus: (stage) => 40 + 25 * stage, // クリアしたらもらえるコメ
   waveMaxTime: 7, // 前の群れが残っていても、この秒数で次の群れが来る
   hpGrow: 1.22, // ステージが1上がるごとの敵の固さ
   bossHp: 900, // ステージ1のボスの体力
 };
-// 敵の固さ：ステージ20までは1.22倍ずつ、21からは1.09倍ずつ（どこまでも上がる。味方は「隊長の気合」と強化で追いつく）
-export const hpScale = (stage) =>
-  stage <= 20 ? Math.pow(STAGE.hpGrow, stage - 1) : Math.pow(STAGE.hpGrow, 19) * Math.pow(1.09, stage - 20);
-export const coinValue = (stage) => 1 + Math.floor((stage - 1) / 2);
+// 敵の固さ：ステージ10までは1.22倍ずつ、11〜20は1.19倍ずつ、21からは1.08倍ずつ（どこまでも上がる。味方は強化と味方スキルで追いつく）
+// 21からはボスが「激辛」になって技がふえるので、そのぶん固さは一度 0.8倍にもどしてから上げていく
+export const hpScale = (stage) => {
+  const a = Math.min(stage, 10) - 1;
+  const b = Math.max(0, Math.min(stage, 20) - 10);
+  const c = Math.max(0, stage - 20);
+  return Math.pow(STAGE.hpGrow, a) * Math.pow(1.19, b) * (c > 0 ? 0.8 * Math.pow(1.08, c) : 1);
+};
+export const coinValue = (stage) => 1 + Math.floor((stage - 1) * 0.75);
 
 // ---------- 気持ちよさの仕組み（kokoro の演出を参考にした数字） ----------
 
@@ -307,6 +317,7 @@ export const newSave = () => ({
   best: 0, // ハイスコア
   upg: { pow: 1, rapid: 1, hp: 1 },
   crew: { ume: 1 }, // 持っている隊員とレベル
+  skills: {}, // 買った味方スキルとレベル { orbit: 1, ... }
   slots: ['ume', null], // 左・右に乗る隊員
   vib: true, // 振動 ON/OFF（格納庫で切りかえ）
   next: null, // クリアした直後だけ「次に出撃するステージ」が入る（次に開いたとき、格納庫をとばしてすぐ出撃するため）

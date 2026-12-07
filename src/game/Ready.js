@@ -3,15 +3,20 @@
 // ※ 画面の下には広告バナーが出るので、ボタンは画面の上〜まん中に置いている
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { bossOf, ATTR, CREW, CREW_BY_ID, CREW_MAX_LV, UPGRADES, crewLvCost } from './data.js';
+import { bossOf, ATTR, CREW, CREW_BY_ID, CREW_MAX_LV, UPGRADES, crewLvCost, ALLY, allyCost } from './data.js';
 import { Veggie, AttrChip, Onigiri, StageTags } from './sprites.js';
 
 const COUNT = 3; // 何秒で自動出撃するか
 
-// いま持っているコメで、何か1つでも強化・仲間にできるか
+// いま持っているコメで、何か1つでも強化・仲間にする・味方スキルを買うことができるか
 function canBuySomething(save) {
   const c = save.coins;
   if (Object.entries(UPGRADES).some(([k, u]) => save.upg[k] < u.max && u.cost(save.upg[k]) <= c)) return true;
+  // 味方スキル（行けるステージまでのもの）
+  if (ALLY.some((a) => {
+    const cost = allyCost(a, (save.skills && save.skills[a.id]) || 0);
+    return a.unlock <= save.maxStage && cost != null && cost <= c;
+  })) return true;
   return CREW.some((cr) => {
     const lv = save.crew[cr.id];
     if (!lv) return cr.cost <= c;
@@ -72,7 +77,7 @@ export default function Ready({ save, stage, onStart, onHangar }) {
           </View>
         </View>
       </View>
-      <View style={{ alignSelf: 'stretch' }}><StageTags stage={stage} /></View>
+      <View style={{ alignSelf: 'stretch' }}><StageTags stage={stage} save={save} /></View>
 
       <Text style={[r.count, { transform: [{ scale: pop }] }]}>{left > 0 ? left : '出撃！'}</Text>
 

@@ -2,7 +2,7 @@
 // 自動で遊ぶロボットを動かして、ゲームのバランスと「約束」（onFinish の score）を確かめる
 import assert from 'node:assert/strict';
 import { createWorld, step, applyResult, resultInfo, revive, giveUp, CONT_WAIT, orbPositions } from './engine.js';
-import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM, bossOf, modOf, modsOf, MODS, traitsOf, TRAITS, allyOf, ALLY, ENEMY_TYPES, hpScale } from './data.js';
+import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM, bossOf, modOf, modsOf, MODS, traitsOf, TRAITS, allyOf, ALLY, allyCost, ENEMY_TYPES, hpScale } from './data.js';
 
 const W = 390;
 const H = 640;
@@ -75,6 +75,12 @@ function spendAll(save) {
     for (const c of CREW) {
       if (!s.crew[c.id]) options.push({ cost: c.cost, buy: () => { s.crew[c.id] = 1; if (!s.slots[1]) s.slots[1] = c.id; } });
       else if (s.crew[c.id] < CREW_MAX_LV && s.slots.includes(c.id)) options.push({ cost: crewLvCost(s.crew[c.id]), buy: () => { s.crew[c.id] += 1; } });
+    }
+    // 味方スキル（行けるステージまでのもの）
+    for (const a of ALLY) {
+      const lv = s.skills[a.id] || 0;
+      const cost = allyCost(a, lv);
+      if (a.unlock <= s.maxStage && cost != null) options.push({ cost, buy: () => { s.skills = { ...s.skills, [a.id]: lv + 1 }; } });
     }
     options.sort((a, b) => a.cost - b.cost);
     const o = options[0];
@@ -401,7 +407,7 @@ function quietWorld() {
 
 // 16. どこまで進んでもエラーにならない（ステージ21〜120をとびとびに、ロボットで少し遊ぶ）
 {
-  const strong = spendAll({ ...newSave(), coins: 2000000 });
+  const strong = spendAll({ ...newSave(), coins: 3000000, maxStage: 200 });
   for (const s of [21, 25, 29, 33, 37, 45, 60, 80, 120]) {
     const w = createWorld({ width: W, height: H, stage: s, save: { ...strong, maxStage: s }, seed: s });
     w.player.hp = 999; // 最後まで動かすため
@@ -518,7 +524,7 @@ function quietWorld() {
     const { w, b } = bossWorld(['armor']);
     w.bullets.push({ id: 9, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 100, attr: null });
     step(w, DT);
-    assert.ok(b.hp > 1000 - 100 * w.allyMul * 0.6, '装甲：ダメージが減る');
+    assert.ok(b.hp > 1000 - 100 * 0.6, '装甲：ダメージが減る');
   }
   {
     const { w, b } = bossWorld(['shield']);
@@ -544,14 +550,27 @@ function quietWorld() {
   console.log('ボスの特性8種類：OK');
 }
 
-// 19. 味方スキル（ステージが上がると解放・レベルアップ）
+// 19. 味方スキル（格納庫でコメで買う。勝手には強くならない）
 {
-  assert.deepEqual(allyOf(3), {}, 'ステージ3まではスキルなし');
-  assert.ok(allyOf(4).orbit === 1, 'ステージ4で回転おにぎり');
-  assert.ok(allyOf(40).orbit > allyOf(10).orbit, '先に進むとレベルが上がる');
-  assert.equal(Object.keys(allyOf(40)).length, ALLY.length, 'ステージ40で全部そろう');
+  assert.deepEqual(allyOf(newSave()), {}, 'はじめはスキルなし');
+  assert.deepEqual(allyOf({ skills: { orbit: 2, guard: 99 } }), { orbit: 2, guard: ALLY.find((a) => a.id === 'guard').cost.length }, '買ったレベルだけ（最大で止まる）');
+  {
+    const w = createWorld({ width: W, height: H, stage: 40, save: { ...newSave(), maxStage: 40 }, seed: 1 });
+    assert.deepEqual(w.ally, {}, 'ステージが上がっても、買わなければスキルはない');
+  }
+  for (const a of ALLY) {
+    for (let i = 1; i < a.cost.length; i++) assert.ok(a.cost[i] > a.cost[i - 1], `${a.name}：レベルが上がるほど高い`);
+    assert.equal(allyCost(a, a.cost.length), null, `${a.name}：最大レベルなら値段なし`);
+  }
+  {
+    const before = { ...newSave(), maxStage: 3 };
+    const after = applyResult(before, { stage: 3, cleared: true, coinsGot: 100, score: 10 });
+    const info = resultInfo({ stage: 3, cleared: true, coinsGot: 100, score: 10, kills: 1, bonus: 50 }, before, after);
+    assert.ok(info.note.includes('回転おにぎり'), 'ステージ4に行けるようになったら「回転おにぎりが買える」と知らせる');
+  }
+  const ALL = Object.fromEntries(ALLY.map((a) => [a.id, a.cost.length]));
   const quiet = (stage) => {
-    const w = createWorld({ width: W, height: H, stage, save: newSave(), seed: 1 });
+    const w = createWorld({ width: W, height: H, stage, save: { ...newSave(), skills: ALL }, seed: 1 });
     w.mods = []; w.phase = 'boss'; w.enemies = []; w.queue = [];
     return w;
   };

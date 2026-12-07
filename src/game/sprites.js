@@ -464,12 +464,12 @@ export const Item = memo(function Item({ kind }) {
 
 // 味（属性）の小さい札
 // ステージ11からの「何周目か」「ステージのくせ」「ボスの特性」と、そのステージの「味方スキル」の札（格納庫・つづけて出撃の画面で使う）
-export function StageTags({ stage }) {
+// save を渡すと、買った味方スキルも出す
+export function StageTags({ stage, save }) {
   const mods = modsOf(stage);
   const loop = LOOP[Math.min(loopOf(stage), LOOP.length - 1)];
   const traits = traitsOf(stage);
-  const ally = allyOf(stage);
-  const next = ALLY.find((a) => a.unlock > stage);
+  const ally = allyOf(save);
   const skills = ALLY.filter((a) => ally[a.id]);
   return (
     <View style={{ gap: 3 }}>
@@ -486,11 +486,10 @@ export function StageTags({ stage }) {
           {traits.map((t) => <Text key={t} style={[tg.chip, { borderColor: TRAITS[t].color, color: TRAITS[t].color }]}>{TRAITS[t].name}</Text>)}
         </View>
       )}
-      {(skills.length > 0 || next) && (
+      {skills.length > 0 && (
         <View style={tg.row}>
           <Text style={tg.head}>味方スキル </Text>
           {skills.map((a) => <Text key={a.id} style={[tg.chip, tg.ally]}>{a.name} Lv{ally[a.id]}</Text>)}
-          {next && <Text style={tg.next}>（ステージ{next.unlock}で「{next.name}」）</Text>}
         </View>
       )}
     </View>
@@ -503,7 +502,6 @@ const tg = StyleSheet.create({
   head: { color: '#ddd', fontSize: 11, fontWeight: '800' },
   chip: { fontSize: 10, fontWeight: '900', borderWidth: 1, borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1, overflow: 'hidden' },
   ally: { color: '#7dffb3', borderColor: '#7dffb3' },
-  next: { color: '#aaa', fontSize: 10 },
 });
 
 export function AttrChip({ attr, small }) {

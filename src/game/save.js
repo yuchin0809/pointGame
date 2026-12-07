@@ -1,4 +1,4 @@
-// ゲームのセーブ（コメ・強化・隊員）をスマホの中に保存する
+// ゲームのセーブ（コメ・強化・隊員・味方スキル）をスマホの中に保存する
 // アプリ側の src/store.js とはまったく別の場所（キーの名前がちがう）に保存するので、ぶつからない
 import * as SecureStore from 'expo-secure-store';
 import { newSave } from './data.js';
@@ -11,7 +11,7 @@ export async function loadGame() {
     if (!raw) return newSave();
     const s = JSON.parse(raw);
     const base = newSave();
-    return { ...base, ...s, upg: { ...base.upg, ...s.upg }, crew: { ...base.crew, ...s.crew } };
+    return { ...base, ...s, upg: { ...base.upg, ...s.upg }, crew: { ...base.crew, ...s.crew }, skills: { ...base.skills, ...s.skills } };
   } catch {
     return newSave(); // こわれていたら最初から
   }

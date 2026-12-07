@@ -121,7 +121,7 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
           cy={mood === 'clear' ? height * 0.3 : height * 0.42}
           size={Math.max(width, height) * 1.7}
           t={rt}
-          count={mood === 'clear' ? 10 : 9}
+          count={8}
           color={mood === 'clear' ? '#ffe14d' : '#ffffff'}
           rainbow={mood === 'super' || (mood === 'clear' && w.phaseT < AFTER)}
           opacity={mood === 'clear' ? (w.phaseT < AFTER ? 0.3 : 0.16) : 0.08 + 0.14 * strobe}
@@ -372,11 +372,14 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
 }
 
 // 中心から回る光線（kokoro の RaysView を、四角と三角だけでまねしたもの）
+// ※ うすさ（opacity）は外側のわくにかけず、1本ずつの色に入れる。わくにかけると、iPhone では
+//   画面より大きい絵をいったん別に描いてから重ねるので、とても重くなる（ボス撃破の画面のカクつきの原因）
 function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
   const half = ((360 / count) * 0.45) / 2;
   const bw = (size / 2) * Math.tan((half * Math.PI) / 180);
+  const a = Math.round(clamp01(opacity) * 100) / 100;
   return (
-    <View pointerEvents="none" style={[st.abs, { left: cx - size / 2, top: cy - size / 2, width: size, height: size, opacity, transform: [{ rotate: `${(t * 25) % 360}deg` }] }]}>
+    <View pointerEvents="none" style={[st.abs, { left: cx - size / 2, top: cy - size / 2, width: size, height: size, transform: [{ rotate: `${(t * 25) % 360}deg` }] }]}>
       {Array.from({ length: count }, (_, i) => (
         <View key={i} style={[st.fill, { transform: [{ rotate: `${(i * 360) / count}deg` }] }]}>
           <View
@@ -384,13 +387,18 @@ function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
               position: 'absolute', left: size / 2 - bw, top: 0, width: 0, height: 0,
               borderLeftWidth: bw, borderRightWidth: bw, borderTopWidth: size / 2,
               borderLeftColor: 'transparent', borderRightColor: 'transparent',
-              borderTopColor: rb ? rainbow(t, (i * 360) / count) : color,
+              borderTopColor: rb ? `hsla(${Math.floor((t * 240 + (i * 360) / count) % 360)}, 95%, 62%, ${a})` : withAlpha(color, a),
             }}
           />
         </View>
       ))}
     </View>
   );
+}
+// '#ffe14d' → 'rgba(255,225,77,0.3)'
+function withAlpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
 // RUSHまであと何コンボか。近づくと赤く点滅して「あと○!」（kokoro の「あと1連でSUPER!」）

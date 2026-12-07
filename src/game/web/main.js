@@ -15,8 +15,11 @@ function warpSave(stage) {
     v: 1, coins: 0, best: 0, vib: true, ...base,
     maxStage: Math.max(stage, base.maxStage || 1), next: stage,
     // ロボットで遊んだとき、そのステージに着いたくらいの強さ
-    upg: stage >= 41 ? { pow: 22, rapid: 14, hp: 6 } : stage >= 21 ? { pow: 15, rapid: 10, hp: 5 } : { pow: 9, rapid: 6, hp: 3 },
-    crew: stage >= 21 ? { ume: 15, shake: 15, tuna: 1, yukari: 1 } : { ume: 10, shake: 10, tuna: 1, yukari: 1 },
+    upg: stage >= 41 ? { pow: 33, rapid: 15, hp: 8 } : stage >= 21 ? { pow: 13, rapid: 9, hp: 4 } : { pow: 6, rapid: 5, hp: 2 },
+    crew: stage >= 41 ? { ume: 20, shake: 20, tuna: 1, yukari: 1, konbu: 1, tenmusu: 1 } : stage >= 21 ? { ume: 15, shake: 15, tuna: 1, yukari: 1 } : { ume: 8, shake: 8, tuna: 1 },
+    // 味方スキル（格納庫でコメで買うもの）
+    skills: stage >= 41 ? { orbit: 3, guard: 3, revenge: 3, regen: 2, crit: 2, drone: 1, laser: 1 }
+      : stage >= 21 ? { orbit: 2, guard: 2, revenge: 1, regen: 1, crit: 1 } : { orbit: 1, guard: 1 },
     slots: ['ume', 'shake'],
   };
   window.localStorage.setItem(SAVE_KEY, JSON.stringify(s));
