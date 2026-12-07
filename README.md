@@ -236,5 +236,5 @@ npx wrangler@4.171.0 pages deploy --branch main   # 中身を変えたら毎回�
 公開したら：
 1. ~~URLを `src/api.js` の `SERVER` に入れる~~（済み）
 2. ~~AdMob → 動画広告4つ →「サーバーサイドの検証」に `URL/ssv`~~（済み・4つとも確認OK）
-3. App Store Connect：プライバシーポリシーのURLに `URL/privacy`、Webサイトに `URL`（app-ads.txt が `URL/app-ads.txt` にある）
+3. ~~App Store Connect：プライバシーポリシーURL・サポートURL・マーケティングURL~~（済み。アプリID 6844015125、app-ads.txt は `URL/app-ads.txt`）
 4. AdMobの「アプリの設定」にも、プライバシーポリシーのURLを入れる
