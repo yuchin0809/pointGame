@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- アプリアイコン（わざとクソゲー感）。icon.png はこれを画像にしたもの -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff00c8"/>
+      <stop offset="0.5" stop-color="#ffee00"/>
+      <stop offset="1" stop-color="#00ff6a"/>
+    </linearGradient>
+    <radialGradient id="burst" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- ださい集中線 -->
+  <g stroke="#ff0000" stroke-width="18" opacity="0.35">
+    <line x1="512" y1="560" x2="0" y2="0"/><line x1="512" y1="560" x2="300" y2="0"/>
+    <line x1="512" y1="560" x2="700" y2="0"/><line x1="512" y1="560" x2="1024" y2="80"/>
+    <line x1="512" y1="560" x2="1024" y2="500"/><line x1="512" y1="560" x2="1024" y2="1024"/>
+    <line x1="512" y1="560" x2="0" y2="1024"/><line x1="512" y1="560" x2="0" y2="520"/>
+  </g>
+  <circle cx="512" cy="560" r="330" fill="url(#burst)"/>
+
+  <!-- 星（手書き風にゆがんでいる） -->
+  <path d="M120 760 l22 50 52 4 -40 34 14 52 -46 -30 -44 30 12 -52 -40 -36 52 -2z" fill="#fff" stroke="#000" stroke-width="8" transform="rotate(-12 150 820)"/>
+  <path d="M880 700 l16 36 38 3 -29 25 10 38 -34 -22 -32 22 9 -38 -29 -26 38 -2z" fill="#00e1ff" stroke="#000" stroke-width="7"/>
+
+  <!-- ロケット炊飯器（ちょっとかたむいている） -->
+  <g transform="rotate(-14 512 600)">
+    <!-- 炎 -->
+    <path d="M430 800 Q512 1010 594 800 Z" fill="#ff5a00" stroke="#000" stroke-width="12"/>
+    <path d="M470 800 Q512 930 554 800 Z" fill="#fff200"/>
+    <!-- 本体 -->
+    <rect x="330" y="520" width="364" height="300" rx="70" fill="#ffffff" stroke="#000" stroke-width="16"/>
+    <!-- ふた -->
+    <rect x="300" y="430" width="424" height="140" rx="70" fill="#d9dee8" stroke="#000" stroke-width="16"/>
+    <rect x="470" y="400" width="84" height="44" rx="18" fill="#ff3b3b" stroke="#000" stroke-width="12"/>
+    <!-- 目（左右で大きさがちがう） -->
+    <circle cx="440" cy="640" r="44" fill="#fff" stroke="#000" stroke-width="12"/>
+    <circle cx="452" cy="650" r="20" fill="#000"/>
+    <circle cx="590" cy="630" r="30" fill="#fff" stroke="#000" stroke-width="12"/>
+    <circle cx="582" cy="636" r="13" fill="#000"/>
+    <!-- 口 -->
+    <path d="M470 720 Q512 790 570 712" fill="#ff6b8a" stroke="#000" stroke-width="12"/>
+    <!-- 表示パネル -->
+    <rect x="600" y="745" width="70" height="42" rx="6" fill="#39d98a" stroke="#000" stroke-width="8"/>
+    <!-- 横にくっついたおにぎり -->
+    <path d="M250 640 L190 750 L310 750 Z" fill="#fffdf2" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="226" y="712" width="48" height="38" fill="#1d2b22"/>
+    <circle cx="232" cy="700" r="6"/><circle cx="268" cy="700" r="6"/>
+    <path d="M774 640 L714 750 L834 750 Z" fill="#fffdf2" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="750" y="712" width="48" height="38" fill="#1d2b22"/>
+    <circle cx="756" cy="700" r="6"/><circle cx="792" cy="700" r="6"/>
+    <!-- 米つぶの弾 -->
+    <ellipse cx="512" cy="300" rx="18" ry="34" fill="#fff" stroke="#000" stroke-width="8"/>
+    <ellipse cx="440" cy="250" rx="16" ry="30" fill="#fff" stroke="#000" stroke-width="8"/>
+    <ellipse cx="584" cy="240" rx="16" ry="30" fill="#fff" stroke="#000" stroke-width="8"/>
+  </g>
+
+  <!-- ピーマン星人がやられている -->
+  <g transform="translate(790 230) rotate(25)">
+    <rect x="-80" y="-70" width="160" height="140" rx="60" fill="#2fbf3a" stroke="#000" stroke-width="12"/>
+    <rect x="-12" y="-104" width="24" height="40" rx="6" fill="#2f5a1a" stroke="#000" stroke-width="8"/>
+    <path d="M-50 -20 l30 20 M-20 -20 l-30 20 M20 -20 l30 20 M50 -20 l-30 20" stroke="#000" stroke-width="10"/>
+    <ellipse cx="0" cy="38" rx="22" ry="16" fill="#000"/>
+  </g>
+  <text x="800" y="395" font-family="IPAGothic, sans-serif" font-size="60" font-weight="900" fill="#fff" stroke="#000" stroke-width="10" paint-order="stroke" transform="rotate(12 860 380)">ﾋﾟｰ!!</text>
+
+  <!-- タイトル文字（わざとダサいフチ文字） -->
+  <g transform="rotate(-8 512 170)">
+    <text x="512" y="190" text-anchor="middle" font-family="IPAGothic, sans-serif" font-size="150" font-weight="900" fill="#ff1f1f" stroke="#fff" stroke-width="34" paint-order="stroke" letter-spacing="-6">コメット</text>
+    <text x="512" y="190" text-anchor="middle" font-family="IPAGothic, sans-serif" font-size="150" font-weight="900" fill="#ff1f1f" stroke="#000" stroke-width="10" paint-order="stroke" letter-spacing="-6">コメット</text>
+  </g>
+  <!-- 「神ゲー!?」シール -->
+  <g transform="translate(170 420) rotate(-20)">
+    <circle r="120" fill="#00a2ff" stroke="#000" stroke-width="12"/>
+    <text y="-10" text-anchor="middle" font-family="IPAGothic, sans-serif" font-size="78" font-weight="900" fill="#fff200" stroke="#000" stroke-width="8" paint-order="stroke">神ゲー</text>
+    <text y="70" text-anchor="middle" font-family="IPAGothic, sans-serif" font-size="70" font-weight="900" fill="#fff" stroke="#000" stroke-width="8" paint-order="stroke">!?</text>
+  </g>
+</svg>
