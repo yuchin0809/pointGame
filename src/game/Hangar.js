@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CREW, CREW_BY_ID, UPGRADES, SKILL_TEXT, CREW_MAX_LV, crewLvCost, bossOf } from './data.js';
-import { Cooker, Onigiri, Veggie, AttrChip } from './sprites.js';
+import { Cooker, Onigiri, Veggie, AttrChip, StageTags } from './sprites.js';
 
 export default function Hangar({ save, stage, setStage, onChange, onStart }) {
   const [slot, setSlot] = useState(0); // いま選んでいる席（0=左, 1=右）
@@ -66,6 +66,7 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
             <Text style={h.small}>「{boss.line}」</Text>
           </View>
         </View>
+        <StageTags stage={stage} />
       </View>
 
       <Pressable style={({ pressed }) => [h.go, pressed && { transform: [{ scale: 0.97 }] }]} onPress={onStart}>

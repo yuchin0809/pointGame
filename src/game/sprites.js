@@ -2,7 +2,7 @@
 // （新しい部品を入れなくていいように。あとで絵を描いたら assets/game/ に入れて差しかえてOK）
 import { memo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ATTR, CREW_BY_ID } from './data.js';
+import { ATTR, CREW_BY_ID, MODS, LOOP, modOf, loopOf } from './data.js';
 
 const INK = '#1b1b1b';
 
@@ -188,6 +188,39 @@ export const Veggie = memo(function Veggie({ type, boss }) {
         <Face top={16} sleepy color="#fff" />
       </>
     );
+  } else if (type === 'kabocha') {
+    // カボチャ星人（ステージ11から）：横に広いオレンジ、たてのスジとヘタ。固いけどコメざくざく
+    body = (
+      <>
+        <View style={v.kabochaStem} />
+        <View style={v.kabocha} />
+        <View style={[v.kabochaLine, { left: 13 }]} />
+        <View style={[v.kabochaLine, { left: 25 }]} />
+        <Face top={16} brow />
+      </>
+    );
+  } else if (type === 'renkon') {
+    // レンコン星人（ステージ13から）：うすい茶色の輪切り、穴がいっぱい。3方向に撃つ
+    body = (
+      <>
+        <View style={v.renkon} />
+        {[[9, 8], [22, 7], [6, 22], [26, 23], [16, 28]].map(([x, y], i) => (
+          <View key={i} style={[v.hole, { left: x, top: y }]} />
+        ))}
+        <Face top={14} />
+      </>
+    );
+  } else if (type === 'meteor') {
+    // 隕石（「流星群」のステージ）：灰色のごつごつ岩、うしろに火
+    return (
+      <View style={v.box}>
+        <View style={v.meteorFire} />
+        <View style={v.meteor} />
+        <View style={[v.crater, { left: 10, top: 10 }]} />
+        <View style={[v.crater, { left: 22, top: 20, width: 8, height: 8 }]} />
+        <View style={[v.crater, { left: 12, top: 25, width: 5, height: 5 }]} />
+      </View>
+    );
   } else if (type === 'shiitake') {
     body = (
       <>
@@ -261,6 +294,14 @@ const v = StyleSheet.create({
   calyx: { position: 'absolute', top: 1, left: 11, width: 18, height: 9, borderBottomLeftRadius: 9, borderBottomRightRadius: 9, backgroundColor: '#2f7d32' },
   cap: { position: 'absolute', top: 2, left: 0, width: 40, height: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomLeftRadius: 4, borderBottomRightRadius: 4, backgroundColor: '#8a5a33', borderWidth: 2, borderColor: '#4a2c14' },
   spot: { position: 'absolute', width: 6, height: 4, borderRadius: 3, backgroundColor: '#f6e7d0' },
+  kabocha: { position: 'absolute', top: 7, left: 0, width: 40, height: 30, borderRadius: 15, backgroundColor: '#ff8c1a', borderWidth: 2, borderColor: '#a34f00' },
+  kabochaLine: { position: 'absolute', top: 9, width: 2, height: 26, borderRadius: 1, backgroundColor: '#c96400' },
+  kabochaStem: { position: 'absolute', top: 1, left: 17, width: 6, height: 9, borderRadius: 2, backgroundColor: '#4f7a28' },
+  renkon: { position: 'absolute', top: 2, left: 2, width: 36, height: 36, borderRadius: 18, backgroundColor: '#f1dcb6', borderWidth: 2, borderColor: '#a8865a' },
+  hole: { position: 'absolute', width: 7, height: 7, borderRadius: 4, backgroundColor: '#b89466' },
+  meteor: { position: 'absolute', top: 4, left: 4, width: 32, height: 32, borderRadius: 13, backgroundColor: '#8a8a99', borderWidth: 3, borderColor: '#4d4d5c' },
+  crater: { position: 'absolute', width: 7, height: 7, borderRadius: 4, backgroundColor: '#5f5f6e' },
+  meteorFire: { position: 'absolute', top: -14, left: 8, width: 24, height: 30, borderRadius: 12, backgroundColor: '#ff9f1c', opacity: 0.7 },
   stem: { position: 'absolute', top: 18, left: 11, width: 18, height: 20, borderRadius: 6, backgroundColor: '#f1e0c5', borderWidth: 2, borderColor: '#b9a07a' },
   floret: { position: 'absolute', width: 18, height: 18, borderRadius: 9, backgroundColor: '#2e9d3f', borderWidth: 2, borderColor: '#14571f' },
   brocStem: { position: 'absolute', top: 24, left: 14, width: 12, height: 15, borderRadius: 4, backgroundColor: '#a6d96a' },
@@ -288,6 +329,29 @@ export const Item = memo(function Item({ kind }) {
 });
 
 // 味（属性）の小さい札
+// ステージ11からの「何周目か」と「ステージのくせ」の札（格納庫・つづけて出撃の画面で使う）
+export function StageTags({ stage }) {
+  const m = modOf(stage);
+  const loop = LOOP[Math.min(loopOf(stage), LOOP.length - 1)];
+  if (!m && !loop) return null;
+  const mod = m && MODS[m];
+  return (
+    <View style={{ gap: 3 }}>
+      {loop && <Text style={[tg.loop, { backgroundColor: loop.aura === 'rainbow' ? '#ff4fd8' : loop.aura }]}>{loop.label}：ボスが「{loop.prefix}」になって 新しい技をおぼえた！</Text>}
+      {mod && (
+        <Text style={[tg.mod, { borderColor: mod.color }]}>
+          <Text style={{ color: mod.color, fontWeight: '900' }}>くせ：{mod.name}　</Text>
+          {mod.text}
+        </Text>
+      )}
+    </View>
+  );
+}
+const tg = StyleSheet.create({
+  loop: { color: '#fff', fontSize: 11, fontWeight: '900', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', alignSelf: 'flex-start' },
+  mod: { color: '#fff', fontSize: 12, fontWeight: '700', borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3, backgroundColor: '#00000044' },
+});
+
 export function AttrChip({ attr, small }) {
   const a = ATTR[attr];
   return (

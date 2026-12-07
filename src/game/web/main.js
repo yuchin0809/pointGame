@@ -1,20 +1,66 @@
 // ブラウザ版テストの入口。アプリ（App.js）の代わりに Game を表示する
 // ・広告やポイントはない（下の灰色の帯は「ここに広告バナーが出る」という目印）
 // ・onFinish(score, info) が呼ばれたら、アプリの結果画面のまねをして出し、「もう1回あそぶ」できるようにする
-import { useState } from 'react';
+// ・continueAd（コンティニュー用の動画）は、にせものの「動画」を3秒見せる。途中で閉じると復活しない（本物と同じ）
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import Game from '../Game.js';
 
+const SAVE_KEY = 'game_save_v1';
+// テスト用：ステージ11（2周目）からすぐ遊べるように、そこまで進んだくらいの強さのセーブを作る
+function warpSave(stage) {
+  const base = JSON.parse(window.localStorage.getItem(SAVE_KEY) || 'null') || {};
+  const s = {
+    v: 1, coins: 0, best: 0, vib: true, ...base,
+    maxStage: Math.max(stage, base.maxStage || 1), next: stage,
+    upg: { pow: 9, rapid: 6, hp: 3 },
+    crew: { ume: 10, shake: 10, tuna: 1, yukari: 1 },
+    slots: ['ume', 'shake'],
+  };
+  window.localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+}
+
+// にせもののコンティニュー動画（本物のアプリでは AdMob の動画広告）
+function FakeAd({ ad, onClose }) {
+  const [sec, setSec] = useState(3);
+  useEffect(() => {
+    const id = setInterval(() => setSec((x) => x - 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (sec <= 0) { onClose(); ad.reward(); }
+  }, [sec]);
+  return (
+    <View style={s.ad}>
+      <Text style={s.adText}>動画広告（テスト版）</Text>
+      <Text style={s.adSec}>あと {Math.max(0, sec)} 秒</Text>
+      <Text style={s.adSmall}>最後まで見ると復活。×で閉じると復活しない</Text>
+      <Pressable style={s.adClose} onPress={onClose}><Text style={s.adCloseText}>× 閉じる</Text></Pressable>
+    </View>
+  );
+}
+
 function TestApp() {
   const [round, setRound] = useState(1);
   const [finished, setFinished] = useState(null);
+  const [adReady, setAdReady] = useState(true);
+  const [adOpen, setAdOpen] = useState(null);
+  // アプリと同じ形の continueAd：ready が true のときだけボタンが出る。show(cb) で動画 → 最後まで見たら cb()
+  const continueAd = {
+    ready: adReady,
+    show: (cb) => {
+      setAdReady(false);
+      setAdOpen({ reward: cb });
+    },
+  };
+  const warp = () => { warpSave(11); setFinished(null); setRound((r) => r + 1); };
 
   return (
     <View style={s.phone}>
       <View style={s.main}>
         {finished == null ? (
-          <Game key={round} onFinish={(score, info) => setFinished({ score, info })} />
+          <Game key={round} onFinish={(score, info) => setFinished({ score, info })} continueAd={continueAd} />
         ) : (
           <ScrollView contentContainerStyle={s.center}>
             <Text style={s.small}>アプリ側の結果画面（テスト版）</Text>
@@ -35,15 +81,20 @@ function TestApp() {
             <Pressable style={s.btn} onPress={() => { setFinished(null); setRound((r) => r + 1); }}>
               <Text style={s.btnText}>もう1回あそぶ</Text>
             </Pressable>
-            <Pressable onPress={() => { window.localStorage.removeItem('game_save_v1'); setFinished(null); setRound((r) => r + 1); }}>
+            <Pressable onPress={() => { window.localStorage.removeItem(SAVE_KEY); setFinished(null); setRound((r) => r + 1); }}>
               <Text style={s.reset}>セーブを消して最初から</Text>
+            </Pressable>
+            <Pressable onPress={warp}>
+              <Text style={s.warp}>テスト用：ステージ11（2周目）へワープ</Text>
             </Pressable>
           </ScrollView>
         )}
       </View>
       <View style={s.banner}>
         <Text style={s.bannerText}>（ここにアプリの広告バナーが出る：テスト版なので広告なし）</Text>
+        <Pressable onPress={warp}><Text style={s.warp}>テスト用：ステージ11（2周目）へワープ</Text></Pressable>
       </View>
+      {adOpen && <FakeAd ad={adOpen} onClose={() => { setAdOpen(null); setTimeout(() => setAdReady(true), 1000); }} />}
     </View>
   );
 }
@@ -65,6 +116,13 @@ const s = StyleSheet.create({
   reset: { color: '#c00', fontSize: 13, padding: 10 },
   banner: { height: 60, marginTop: 16, backgroundColor: '#ddd', alignItems: 'center', justifyContent: 'center' },
   bannerText: { fontSize: 11, color: '#666' },
+  warp: { color: '#06c', fontSize: 13, padding: 6 },
+  ad: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', gap: 12 },
+  adText: { color: '#fff', fontSize: 22, fontWeight: '900' },
+  adSec: { color: '#ffe14d', fontSize: 40, fontWeight: '900' },
+  adSmall: { color: '#aaa', fontSize: 12 },
+  adClose: { position: 'absolute', top: 14, right: 14, padding: 8 },
+  adCloseText: { color: '#fff', fontSize: 16, fontWeight: '800' },
 });
 
 createRoot(document.getElementById('root')).render(<TestApp />);

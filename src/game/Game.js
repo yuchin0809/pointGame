@@ -2,6 +2,7 @@
 // 流れ：（クリアの直後なら）つづけて出撃 or 格納庫 → プレイ → onFinish(score, info) を1回だけ呼ぶ
 // ・結果画面はアプリ側の1つだけ。ゲームの中には結果画面を作らず、見せたい中身は info に入れて渡す
 // ・クリアしたら、次にアプリが Game を開いたとき格納庫をとばして「つづけて出撃」画面から始まる
+// ・continueAd（アプリが用意するコンティニュー用の動画）は Play に渡す。負けた画面でボタンを押したときだけ動画が出る
 import { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import Hangar from './Hangar.js';
@@ -10,7 +11,7 @@ import Play from './Play.js';
 import { applyResult, resultInfo } from './engine.js';
 import { loadGame, saveGame } from './save.js';
 
-export default function Game({ onFinish }) {
+export default function Game({ onFinish, continueAd }) {
   const [save, setSave] = useState(null);
   const [stage, setStage] = useState(1);
   const [mode, setMode] = useState('hangar'); // ready | hangar | play
@@ -53,7 +54,7 @@ export default function Game({ onFinish }) {
       ) : mode === 'hangar' ? (
         <Hangar save={save} stage={stage} setStage={setStage} onChange={update} onStart={start} />
       ) : (
-        <Play width={size.width} height={size.height} stage={stage} save={save} onEnd={onEnd} />
+        <Play width={size.width} height={size.height} stage={stage} save={save} onEnd={onEnd} continueAd={continueAd} />
       )}
     </View>
   );

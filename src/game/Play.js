@@ -1,10 +1,10 @@
 // プレイ画面。毎コマ engine の step を呼んで、絵をかきなおす
 // 演出（光・ゆれ・紙ふぶき・大きい文字・RUSHの背景）は、engine が world に書いたものをここで描くだけ
 import { useEffect, useReducer, useRef } from 'react';
-import { View, Text, PanResponder, StyleSheet } from 'react-native';
-import { createWorld, step, AFTER } from './engine.js';
+import { View, Text, Pressable, PanResponder, StyleSheet } from 'react-native';
+import { createWorld, step, revive, giveUp, AFTER, CONT_WAIT } from './engine.js';
 import { vibrate } from './haptics.js';
-import { STAGE, RUSH, bossOf, tierOf, comboMul } from './data.js';
+import { STAGE, RUSH, MODS, bossOf, tierOf, comboMul } from './data.js';
 import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip } from './sprites.js';
 
 // 背景の星（毎回同じ並び）
@@ -20,12 +20,15 @@ const rainbow = (t, k = 0) => `hsl(${Math.floor((t * 240 + k) % 360)}, 95%, 62%)
 const paint = (c, t, k = 0) => (c === 'rainbow' ? rainbow(t, k) : c);
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
-export default function Play({ width, height, stage, save, onEnd }) {
+export default function Play({ width, height, stage, save, onEnd, continueAd }) {
   const world = useRef(null);
   if (!world.current) world.current = createWorld({ width, height, stage, save });
   const [, redraw] = useReducer((x) => x + 1, 0);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
+  // アプリから渡される「コンティニュー用の動画」（仕様書3章）。なくても動く
+  const adRef = useRef(continueAd);
+  adRef.current = continueAd;
   const vibOn = save.vib !== false; // 格納庫で振動をOFFにできる
 
   // 画面を押したまま左右にスライドすると、自機が同じだけ動く（指で自機が隠れない）
@@ -48,10 +51,16 @@ export default function Play({ width, height, stage, save, onEnd }) {
     let raf;
     let last = null;
     let ended = false;
+    let wasReady = true;
     const loop = (now) => {
       const dt = last == null ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
       const w = world.current;
+      const ready = !!(adRef.current && adRef.current.ready);
+      // ボタンを押したあと、次の動画が用意できた ＝ 動画が閉じられた（途中で閉じたなら、また選べるように待ち時間を再開）
+      if (w.adOpen && ready && !wasReady) w.adOpen = false;
+      wasReady = ready;
+      w.contOffer = ready;
       step(w, dt);
       // このコマで起きたできごとに合わせて、スマホをふるわせる（haptics.js）
       if (w.buzzQ.length) {
@@ -63,6 +72,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
         onEndRef.current({
           stage, cleared: w.done.cleared, coinsGot: w.coinsGot, bonus: w.bonus, ndBonus: w.ndBonus, score: w.score, kills: w.kills,
           maxCombo: w.maxCombo, rushCount: w.rushCount, goldKilled: w.goldKilled, noDamage: w.hurtCount === 0,
+          continued: w.continued,
         });
         return;
       }
@@ -85,6 +95,16 @@ export default function Play({ width, height, stage, save, onEnd }) {
   const sy = Math.cos(rt * 71) * w.shake;
   const tier = tierOf(w.combo);
   const topLine = w.boss ? 64 : 30;
+  const mod = w.mod && MODS[w.mod];
+
+  // 「動画でコンティニュー」ボタン：押したときだけ動画を出す（負けた瞬間に勝手には流さない）
+  const watchAd = () => {
+    const ad = adRef.current;
+    if (!ad || !ad.ready || w.continued || !w.waiting) return;
+    w.adOpen = true;
+    // 動画を最後まで見たときだけ、アプリがこの関数を呼ぶ。途中で閉じたら呼ばれない
+    ad.show(() => revive(w));
+  };
 
   return (
     <View style={[st.root, { width, height }]} {...pan.panHandlers}>
@@ -133,6 +153,9 @@ export default function Play({ width, height, stage, save, onEnd }) {
           const tremble = e.dying ? Math.sin(rt * 140) * 5 : 0;
           return (
             <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20 }]}>
+              {e.boss && e.def.aura && !e.dying && (
+                <View style={[st.loopAura, { borderColor: paint(e.def.aura, rt), backgroundColor: paint(e.def.aura, rt, 90), opacity: 0.25 + 0.2 * Math.sin(rt * 6), transform: [{ scale: 1.05 + 0.12 * Math.sin(rt * 6) }] }]} />
+              )}
               {e.boss && !e.ready && stage >= 3 && (
                 <View style={[st.barrier, { opacity: 0.4 + 0.3 * Math.sin(rt * 10) }]} />
               )}
@@ -143,7 +166,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
                 <View style={[st.bossGlow, { opacity: Math.min(1, e.glow * 1.3), transform: [{ scale: 0.6 + e.glow * 1.4 }] }]} />
               )}
               {e.gold && <View style={[st.goldGlow, { opacity: 0.5 + 0.5 * Math.sin(rt * 12), transform: [{ scale: 1 + 0.2 * Math.sin(rt * 8) }] }]} />}
-              <View style={[{ opacity: e.flash > 0 ? 0.55 : 1 }, e.boss && { transform: [{ scale: 2.6 }] }]}>
+              <View style={[{ opacity: e.flash > 0 ? 0.55 : 1 }, e.boss ? { transform: [{ scale: 2.6 }] } : (e.scale !== 1 || e.rot) && { transform: [{ scale: e.scale || 1 }, { rotate: `${e.rot || 0}rad` }] }]}>
                 <Veggie type={e.gold ? 'gold' : e.type} boss={e.boss} />
               </View>
             </View>
@@ -164,6 +187,8 @@ export default function Play({ width, height, stage, save, onEnd }) {
               b.split != null && { backgroundColor: '#ff9f1c', borderColor: Math.floor(rt * 12) % 2 ? '#fff' : '#ffe14d', borderWidth: 3 },
               b.bomb && { backgroundColor: '#ff3b30', borderColor: '#7dff7a' },
               b.tear && { backgroundColor: '#7fd3ff', borderColor: '#e6f7ff', borderTopLeftRadius: 2 },
+              b.homing != null && { backgroundColor: '#b44dff', borderColor: b.homing > 0 ? '#ffffff' : '#e3c4ff' },
+              b.wall && { backgroundColor: '#ffe14d', borderColor: '#ff6b00' },
             ]}
           />
         ))}
@@ -209,7 +234,8 @@ export default function Play({ width, height, stage, save, onEnd }) {
         <Text style={st.hudText}>米 {w.coinsGot}</Text>
         <Text style={st.hudText}>{w.score}点</Text>
       </View>
-      {p.power > 0 && <Text style={[st.power, { top: topLine }]}>ふりかけ {Math.ceil(p.power)}秒</Text>}
+      {mod && !w.boss && <Text style={[st.modChip, { top: 28, color: mod.color, borderColor: mod.color }]}>くせ：{mod.name}</Text>}
+      {p.power > 0 && <Text style={[st.power, { top: topLine + (mod && !w.boss ? 22 : 0) }]}>ふりかけ {Math.ceil(p.power)}秒</Text>}
 
       {/* 炊きあがりRUSH の残り時間 */}
       {w.rushLevel > 0 && (
@@ -218,7 +244,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
             {w.rushLevel === 2 ? 'SUPER RUSH' : '炊きあがりRUSH'} {w.rush.toFixed(1)}秒　+{w.rushScore}
           </Text>
           <View style={st.barBg}>
-            <View style={[st.rushFill, { width: `${clamp01(w.rush / RUSH.maxTime) * 100}%`, backgroundColor: w.rushLevel === 2 ? rainbow(rt, 120) : '#ff7ef0' }]} />
+            <View style={[st.rushFill, { width: `${clamp01(w.rush / w.rushMax) * 100}%`, backgroundColor: w.rushLevel === 2 ? rainbow(rt, 120) : '#ff7ef0' }]} />
           </View>
         </View>
       )}
@@ -228,7 +254,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
         <View style={[st.comboBox, { top: topLine + 30 }]} pointerEvents="none">
           <Text style={[st.comboNum, { color: paint(tier.color, rt), transform: [{ scale: 1 + 0.5 * w.comboBump }] }]}>{w.combo}</Text>
           <Text style={[st.comboLabel, { color: paint(tier.color, rt, 60) }]}>COMBO　点x{comboMul(w.combo)}</Text>
-          {w.rushLevel === 0 && <RushGauge combo={w.combo - w.rushBase} rt={rt} />}
+          {w.rushLevel === 0 && <RushGauge combo={w.combo - w.rushBase} at={w.rushAt} rt={rt} />}
           {w.rushLevel === 1 && w.combo >= RUSH.superAt - 10 && (
             <Text style={[st.near, { color: rainbow(rt) }]}>SUPERまで あと{RUSH.superAt - w.combo}!</Text>
           )}
@@ -261,7 +287,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
           <Text style={st.warnSub}>{bdef.name}「{bdef.line}」</Text>
         </View>
       )}
-      {w.wave <= 1 && w.phaseT < 3.5 && w.phase === 'waves' && (
+      {stage <= 3 && w.wave <= 1 && w.phaseT < 3.5 && w.phase === 'waves' && (
         <View style={st.center} pointerEvents="none">
           <Text style={st.hint}>押したまま 左右にスライド！</Text>
           <Text style={st.hintSub}>弾は自動で出るよ。つづけて倒すとコンボ！</Text>
@@ -272,10 +298,31 @@ export default function Play({ width, height, stage, save, onEnd }) {
       {w.slam && <Slam s={w.slam} rt={rt} />}
 
       {w.phase === 'clear' && <ClearBoard w={w} stage={stage} />}
-      {w.phase === 'dead' && (
+      {w.phase === 'dead' && !w.waiting && (
         <View style={st.center} pointerEvents="none">
           <Text style={st.dead}>保温モードに入った…</Text>
           {w.maxCombo >= 10 && <Text style={st.warnSub}>最大 {w.maxCombo} コンボ</Text>}
+        </View>
+      )}
+      {/* 動画でコンティニュー（アプリが動画を用意できているときだけ。1回のプレイで1回まで） */}
+      {w.phase === 'dead' && w.waiting && (
+        <View style={st.contBox}>
+          <Text style={st.dead}>保温モードに入った…</Text>
+          {w.boss && <Text style={st.warnSub}>{bdef.name}の体力 のこり{Math.max(1, Math.ceil((w.boss.hp / w.boss.maxHp) * 100))}%</Text>}
+          {w.adOpen ? (
+            <Text style={st.contWait}>動画を最後まで見ると、ここから復活！</Text>
+          ) : (
+            <Text style={st.contCount}>{Math.max(0, Math.ceil(CONT_WAIT - w.waitT))}</Text>
+          )}
+          {continueAd && continueAd.ready && (
+            <Pressable style={({ pressed }) => [st.contBtn, pressed && { transform: [{ scale: 0.97 }] }]} onPress={watchAd}>
+              <Text style={st.contBtnText}>▶ 動画でコンティニュー</Text>
+              <Text style={st.contBtnSub}>HP全回復・ここから再開（1回だけ）</Text>
+            </Pressable>
+          )}
+          <Pressable style={st.giveUp} onPress={() => giveUp(w)}>
+            <Text style={st.giveUpText}>あきらめる</Text>
+          </Pressable>
         </View>
       )}
     </View>
@@ -305,9 +352,9 @@ function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
 }
 
 // RUSHまであと何コンボか。近づくと赤く点滅して「あと○!」（kokoro の「あと1連でSUPER!」）
-function RushGauge({ combo, rt }) {
-  const prog = clamp01(combo / RUSH.at);
-  const left = RUSH.at - combo;
+function RushGauge({ combo, at, rt }) {
+  const prog = clamp01(combo / at);
+  const left = at - combo;
   const near = prog >= 0.75;
   return (
     <View style={{ alignItems: 'flex-end', gap: 2 }}>
@@ -519,4 +566,15 @@ const st = StyleSheet.create({
   hintSub: { color: '#ddd', fontSize: 14, marginTop: 4 },
   clear: { color: '#ffe14d', fontSize: 26, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6 },
   dead: { color: '#9fd3ff', fontSize: 24, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
+  loopAura: { position: 'absolute', left: -46, top: -46, width: 132, height: 132, borderRadius: 66, borderWidth: 5 },
+  modChip: { position: 'absolute', left: 10, fontSize: 12, fontWeight: '900', borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, overflow: 'hidden', backgroundColor: '#00000066' },
+  // コンティニューの画面。下には広告バナーが出るので、ボタンは画面のまん中に置く
+  contBox: { position: 'absolute', top: '22%', left: 24, right: 24, alignItems: 'center', gap: 10, backgroundColor: '#000000aa', borderRadius: 18, padding: 18 },
+  contCount: { color: '#fff', fontSize: 44, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6 },
+  contWait: { color: '#ffe14d', fontSize: 14, fontWeight: '900', textAlign: 'center' },
+  contBtn: { alignSelf: 'stretch', backgroundColor: '#7dffb3', borderRadius: 16, paddingVertical: 14, alignItems: 'center', borderBottomWidth: 5, borderColor: '#1f9d5c' },
+  contBtnText: { fontSize: 20, fontWeight: '900', color: '#0b3d22' },
+  contBtnSub: { fontSize: 11, fontWeight: '800', color: '#0b3d22', marginTop: 2 },
+  giveUp: { alignSelf: 'stretch', borderRadius: 14, paddingVertical: 10, alignItems: 'center', borderWidth: 2, borderColor: '#ffffff44' },
+  giveUpText: { color: '#fff', fontSize: 15, fontWeight: '800' },
 });

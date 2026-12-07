@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { bossOf, ATTR, CREW, CREW_BY_ID, CREW_MAX_LV, UPGRADES, crewLvCost } from './data.js';
-import { Veggie, AttrChip, Onigiri } from './sprites.js';
+import { Veggie, AttrChip, Onigiri, StageTags } from './sprites.js';
 
 const COUNT = 3; // 何秒で自動出撃するか
 
@@ -72,6 +72,7 @@ export default function Ready({ save, stage, onStart, onHangar }) {
           </View>
         </View>
       </View>
+      <View style={{ alignSelf: 'stretch' }}><StageTags stage={stage} /></View>
 
       <Text style={[r.count, { transform: [{ scale: pop }] }]}>{left > 0 ? left : '出撃！'}</Text>
 

@@ -1,8 +1,8 @@
 // 実行: node src/game/engine.test.js
 // 自動で遊ぶロボットを動かして、ゲームのバランスと「約束」（onFinish の score）を確かめる
 import assert from 'node:assert/strict';
-import { createWorld, step, applyResult, resultInfo } from './engine.js';
-import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM } from './data.js';
+import { createWorld, step, applyResult, resultInfo, revive, giveUp, CONT_WAIT } from './engine.js';
+import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM, bossOf, modOf, MODS } from './data.js';
 
 const W = 390;
 const H = 640;
@@ -15,7 +15,9 @@ function beamXAt(bm, y) {
 function bot(w) {
   const p = w.player;
   // ビーム：いちばん近い「安全な場所」へ
+  // もうすぐ撃たれるビームだけを見る（交互ビームは、あとで光る道に先にいてもいい）
   const hot = (x) => w.beams.some((bm) => {
+    if (!bm.warnOnly && bm.t < bm.warn - 0.75) return false;
     const a = bm.sweepTo != null ? [bm.angle, bm.sweepTo] : [bm.angle];
     return a.some((ang) => Math.abs(beamXAt({ ...bm, angle: ang }, p.y) - x) < bm.width / 2 + 26);
   });
@@ -34,7 +36,9 @@ function bot(w) {
   if (danger) { w.targetX = p.x + (danger.x > p.x ? -90 : 90); return; }
   let target = null;
   for (const e of w.enemies) if (e.y > -10 && (!target || e.y > target.y)) target = e;
-  if (target) w.targetX = target.x;
+  if (!target) return;
+  // ねらう場所がビームの中なら、ねらわずに今の場所で待つ
+  w.targetX = w.beams.length && hot(target.x) ? p.x : target.x;
 }
 
 function play(save, stage, { seed = 1, useBot = true } = {}) {
@@ -221,7 +225,8 @@ function quietWorld() {
 
 // 11. ボスの攻撃は全部ちゃんと動く（エラーにならない・弾やビームが出る）
 {
-  const kinds = [...new Set(BOSSES.flatMap((b) => [...b.attacks, ...b.rage]))];
+  const kinds = [...new Set(Array.from({ length: 40 }, (_, i) => bossOf(i + 1)).flatMap((b) => [...b.attacks, ...b.rage]))];
+  for (const k of ['wall', 'homing', 'checker']) assert.ok(kinds.includes(k), `2周目からの新しい技「${k}」がある`);
   for (const kind of kinds) {
     const w = createWorld({ width: W, height: H, stage: 5, save: newSave(), seed: 2 });
     w.phase = 'boss';
@@ -259,6 +264,116 @@ function quietWorld() {
   step(w, 0.0001);
   assert.ok(w.enemies.find((e) => e.id === 999).rage, '怒りモードになる');
   assert.ok(w.buzzQ.includes('rage'), '怒りモードでふるえる');
+}
+
+// 14. 動画でコンティニュー（仕様書3章の continueAd）
+{
+  // やられるまで何もしない
+  const die = (w) => { let n = 0; while (w.phase !== 'dead' && n++ < 60 * 300) step(w, DT); };
+  const strong = { ...newSave(), upg: { pow: 1, rapid: 1, hp: 1 } };
+
+  // 動画が用意できていないとき：今までどおり、少しして終わる
+  let w = createWorld({ width: W, height: H, stage: 5, save: strong, seed: 4 });
+  die(w);
+  for (let i = 0; i < 60 * 3 && !w.done; i++) step(w, DT);
+  assert.ok(w.done && !w.done.cleared, '動画がなければ、そのまま終わる');
+  assert.ok(!w.waiting, '動画がなければ、ボタンを出して待たない');
+
+  // 動画が用意できているとき：終わらずに待つ。自動では復活しない（ボタンを押して動画を見たときだけ）
+  w = createWorld({ width: W, height: H, stage: 5, save: strong, seed: 4 });
+  die(w);
+  const hurt = w.hurtCount;
+  const phaseBefore = w.deadFrom.phase;
+  w.contOffer = true;
+  for (let i = 0; i < 60 * 4; i++) step(w, DT);
+  assert.ok(w.waiting && !w.done, '動画があれば、コンティニューを待つ');
+  assert.equal(w.phase, 'dead', '待っているあいだは勝手に復活しない');
+  // 動画を見おわった → 復活
+  assert.ok(revive(w), '復活できる');
+  assert.equal(w.phase, phaseBefore, 'やられた場面から再開');
+  assert.equal(w.player.hp, w.stats.maxHp, 'HPが全回復');
+  assert.ok(w.player.inv > 2, '少しのあいだ無敵');
+  assert.equal(w.ebullets.length, 0, 'まわりの弾は消える');
+  assert.ok(!revive(w), '2回は復活しない');
+  // 2回目にやられたら、動画があってももう待たない（1回のプレイで1回まで）
+  die(w);
+  assert.ok(w.hurtCount > hurt);
+  for (let i = 0; i < 60 * 3 && !w.done; i++) step(w, DT);
+  assert.ok(w.done && !w.done.cleared, '2回目は、そのまま終わる');
+
+  // 何も押さなければ、時間切れで終わる
+  w = createWorld({ width: W, height: H, stage: 5, save: strong, seed: 4 });
+  die(w);
+  w.contOffer = true;
+  let n = 0;
+  while (!w.done && n++ < 60 * 30) step(w, DT);
+  assert.ok(w.done && n / 60 > CONT_WAIT, `押さなければ ${CONT_WAIT}秒くらいで終わる`);
+
+  // 動画を見ているあいだは、時間切れにしない。「あきらめる」で終わる
+  w = createWorld({ width: W, height: H, stage: 5, save: strong, seed: 4 });
+  die(w);
+  w.contOffer = true;
+  step(w, 3);
+  w.adOpen = true;
+  for (let i = 0; i < 60 * 20; i++) step(w, DT);
+  assert.ok(!w.done, '動画を見ているあいだは待つ');
+  giveUp(w);
+  assert.ok(w.done && !w.done.cleared, 'あきらめると終わる');
+  assert.ok(!revive(w), '終わったあとは復活しない');
+
+  // コンティニューすると、ボス戦の続きからクリアできることがある（ボスの体力はそのまま）
+  const mid = spendAll({ ...newSave(), coins: 1500 });
+  w = createWorld({ width: W, height: H, stage: 6, save: mid, seed: 2 });
+  let revived = 0;
+  n = 0;
+  while (!w.done && n++ < 60 * 600) {
+    w.contOffer = true;
+    bot(w);
+    step(w, DT);
+    if (w.waiting && revive(w)) revived++;
+  }
+  assert.equal(revived, 1, 'ボス戦でやられて、1回だけコンティニューした');
+  assert.ok(w.done.cleared, 'コンティニューしたあと、ボスの続きからクリアできた');
+  console.log(`コンティニュー：${revived ? '1回つかって' : 'つかわずに'}${w.done.cleared ? 'クリア' : 'しっぱい'}`);
+}
+
+// 15. ステージ11からは「ボスが激辛」＋「ステージのくせ」で毎回ちがう
+{
+  assert.equal(modOf(10), null, 'ステージ10までは、くせなし');
+  const mods = new Set();
+  for (let s = 11; s <= 16; s++) mods.add(modOf(s));
+  assert.equal(mods.size, 6, 'ステージ11〜16で、くせが6種類ぜんぶ出る');
+  for (let s = 11; s <= 40; s++) assert.notEqual(modOf(s), modOf(s + 1), 'となりのステージは、くせがちがう');
+  assert.ok(bossOf(11).name !== bossOf(1).name && bossOf(11).loop === 1, '11のボスは「激辛」');
+  assert.ok(bossOf(11).attacks.length > bossOf(1).attacks.length, '激辛ボスは技がふえる');
+  assert.ok(bossOf(21).rage.length > bossOf(11).rage.length, '3周目は怒ったときの技もふえる');
+
+  // くせごとに、ちゃんと遊べる（ロボットで最後まで動かして、エラーにならない・くせが効いている）
+  const strong = spendAll({ ...newSave(), coins: 400000 });
+  for (let s = 11; s <= 16; s++) {
+    const w = createWorld({ width: W, height: H, stage: s, save: { ...strong, maxStage: s }, seed: s });
+    let meteors = 0;
+    let small = 0;
+    let big = 0;
+    let n = 0;
+    while (!w.done && n++ < 60 * 600) {
+      bot(w);
+      step(w, DT);
+      for (const e of w.enemies) {
+        if (e.meteor) meteors++;
+        if (e.scale < 1) small++;
+        if (e.scale > 1.2 && !e.meteor) big++;
+      }
+    }
+    const m = w.mod;
+    assert.ok(w.modShown, `ステージ${s}：くせ「${MODS[m].name}」の発表が出る`);
+    if (m === 'meteor') assert.ok(meteors > 0, '流星群：隕石がふる');
+    if (m === 'swarm') assert.ok(small > 0, '大群：小さいザコが来る');
+    if (m === 'giant') assert.ok(big > 0, '巨大化：大きい敵が来る');
+    if (m === 'fever') assert.equal(w.rushAt, 10, 'フィーバー：10コンボでRUSH');
+    if (m === 'gold') assert.equal(w.goldMax, 3, '黄金：金ピーマンが3回まで');
+    console.log(`ステージ${s}（${bossOf(s).name}・くせ：${MODS[m].name}）：${w.done.cleared ? 'クリア' : 'しっぱい'} / 最大${w.maxCombo}コンボ / RUSH${w.rushCount}回 / コメ${w.coinsGot}`);
+  }
 }
 
 console.log('ゲームのテスト：全部OK');
