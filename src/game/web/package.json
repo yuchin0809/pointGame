@@ -1,0 +1,16 @@
+{
+  "name": "pointgame-game-web-test",
+  "private": true,
+  "description": "ゲーム部分だけをブラウザで動かすテスト版（アプリ本体とは別。広告・ポイントはなし）",
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node build.js && npx --yes serve dist"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-native-web": "^0.21.0"
+  }
+}
