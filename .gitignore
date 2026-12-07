@@ -42,3 +42,7 @@ yarn-error.*
 
 # Cloudflare（サーバー）の作業用
 .wrangler/
+
+# iPhoneの署名（カギ・パスワード入り。絶対にGitHubへ送らない）
+credentials/
+credentials.json
