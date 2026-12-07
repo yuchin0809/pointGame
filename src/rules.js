@@ -8,11 +8,14 @@ export const RULES = {
   videoPt: 50,
   videoPerDay: 10,
   minExchangePt: 50000, // 500円分から交換
+  exchangeYen: [500, 1000, 3000], // Amazonギフトカードの金額
+  keepRequests: 10, // 交換の履歴はスマホに10件まで残す
   expireDays: 180, // 最後に使った日から
 };
 
 export const emptyState = () => ({
   points: 0, lastLogin: null, streak: 0, lastActive: null, videoDay: null, videoCount: 0,
+  uid: null, requests: [],
 });
 
 export const dayKey = (d = new Date()) =>
@@ -47,4 +50,21 @@ export function addVideo(prev, today) {
   if (videosLeft(s, today) <= 0) return { state: s, gained: 0 };
   const videoCount = (s.videoDay === today ? s.videoCount : 0) + 1;
   return { state: { ...s, videoDay: today, videoCount, points: s.points + RULES.videoPt }, gained: RULES.videoPt };
+}
+
+// 交換の申し込み。ポイントは申し込んだ時点で引く（メールを開き直しても二重には引かない）
+export function requestExchange(prev, yen, id, today) {
+  const s = touch(prev, today);
+  const pt = yen * RULES.ptPerYen;
+  if (!RULES.exchangeYen.includes(yen) || pt < RULES.minExchangePt || s.points < pt) return { state: s, request: null };
+  const request = { id, yen, pt, date: today };
+  const requests = [request, ...s.requests].slice(0, RULES.keepRequests);
+  return { state: { ...s, points: s.points - pt, requests }, request };
+}
+
+// メールアプリが開けなかったときだけ使う。申し込みを消してポイントを返す
+export function cancelRequest(prev, id) {
+  const r = prev.requests.find((x) => x.id === id);
+  if (!r) return prev;
+  return { ...prev, points: prev.points + r.pt, requests: prev.requests.filter((x) => x.id !== id) };
 }

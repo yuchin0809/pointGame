@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import mobileAds, { BannerAd, BannerAdSize, useRewardedAd, useInterstitialAd } from 'react-native-google-mobile-ads';
 import Game from './src/game/Game';
 import { AD, REQ, INTERSTITIAL_EVERY } from './src/ads';
-import { RULES, dayKey, login, addGame, addVideo, videosLeft } from './src/rules';
+import { RULES, dayKey, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest } from './src/rules';
+import { EXCHANGE_EMAIL, TRADEMARK, newId, mailUrl } from './src/exchange';
 import { load, save } from './src/store';
 import { scheduleDaily } from './src/notify';
 
 export default function App() {
   const [s, setS] = useState(null);
-  const [screen, setScreen] = useState('home'); // home | game | result
+  const [screen, setScreen] = useState('home'); // home | game | result | exchange
   const [msg, setMsg] = useState('');
   const [gained, setGained] = useState(0);
   const plays = useRef(0);
   const watched = useRef(false);
+  const busy = useRef(false);
   const rewarded = useRewardedAd(AD.rewarded, REQ);
   const inter = useInterstitialAd(AD.interstitial, REQ);
 
@@ -29,7 +31,7 @@ export default function App() {
     mobileAds().initialize();
     scheduleDaily();
     load().then((st) => {
-      const r = login(st, dayKey());
+      const r = login(st.uid ? st : { ...st, uid: newId() + newId() }, dayKey());
       setS(r.state);
       save(r.state);
       if (r.gained) setMsg(`ログインボーナス +${r.gained}pt（${r.state.streak}日連続）`);
@@ -63,6 +65,35 @@ export default function App() {
     setScreen('home');
   };
 
+  const openMail = (r) => Linking.openURL(mailUrl(r, s.uid)).catch(() => setMsg('メールアプリを開けなかった'));
+
+  // ポイントを先に引いて保存 → メールを開く。開けなかったときだけ元にもどす
+  const exchange = async (yen) => {
+    if (busy.current) return; // 2回押しで二重に引かないため
+    busy.current = true;
+    const r = requestExchange(s, yen, newId(), dayKey());
+    if (r.request) {
+      setS(r.state);
+      await save(r.state);
+      try {
+        await Linking.openURL(mailUrl(r.request, r.state.uid));
+        setMsg(`申し込み番号 ${r.request.id}：メールを送ったら申し込み完了だよ`);
+      } catch {
+        const back = cancelRequest(r.state, r.request.id);
+        setS(back);
+        await save(back);
+        setMsg('メールアプリを開けなかったから、ポイントは元にもどしたよ');
+      }
+    }
+    busy.current = false;
+  };
+
+  const confirmExchange = (yen) =>
+    Alert.alert(`Amazonギフトカード ${yen}円分に交換する？`, `${yen * RULES.ptPerYen}ptを使うよ。このあとメールアプリが開くので、そのまま送ってね。`, [
+      { text: 'やめる', style: 'cancel' },
+      { text: '交換する', onPress: () => exchange(yen) },
+    ]);
+
   if (!s) return null;
   const left = videosLeft(s, dayKey());
 
@@ -79,8 +110,36 @@ export default function App() {
               <Pressable style={styles.btn} onPress={() => setScreen('game')}>
                 <Text style={styles.btnText}>ゲームで遊ぶ</Text>
               </Pressable>
-              <Text style={styles.note}>{RULES.minExchangePt}pt（{RULES.minExchangePt / RULES.ptPerYen}円分）から交換できるよ（準備中）</Text>
+              <Pressable onPress={() => { setMsg(''); setScreen('exchange'); }}>
+                <Text style={styles.link}>ポイント交換（{RULES.minExchangePt}ptから）</Text>
+              </Pressable>
             </View>
+          )}
+
+          {screen === 'exchange' && (
+            <ScrollView contentContainerStyle={styles.list}>
+              <Text style={styles.label}>交換できるポイント</Text>
+              <Text style={styles.points}>{s.points}pt</Text>
+              {!!msg && <Text style={styles.msg}>{msg}</Text>}
+              {RULES.exchangeYen.map((yen) => {
+                const pt = yen * RULES.ptPerYen;
+                const ok = !!EXCHANGE_EMAIL && s.points >= pt;
+                return (
+                  <Pressable key={yen} style={[styles.btn, !ok && styles.off]} disabled={!ok} onPress={() => confirmExchange(yen)}>
+                    <Text style={styles.btnText}>Amazonギフトカード {yen}円分（{pt}pt）</Text>
+                  </Pressable>
+                );
+              })}
+              {s.requests.map((r) => (
+                <Pressable key={r.id} onPress={() => openMail(r)}>
+                  <Text style={styles.link}>申し込み {r.id}（{r.yen}円分・{r.date}）メールを開き直す</Text>
+                </Pressable>
+              ))}
+              <Text style={styles.note}>申し込みを確認してから、月に1回まとめてメールで送るよ。{'\n'}{TRADEMARK}</Text>
+              <Pressable onPress={() => { setMsg(''); setScreen('home'); }}>
+                <Text style={styles.link}>ホームへ</Text>
+              </Pressable>
+            </ScrollView>
           )}
 
           {screen === 'game' && <Game onFinish={finishGame} />}
@@ -116,6 +175,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#fafafa' },
   main: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  list: { alignItems: 'center', gap: 16, padding: 24 },
   label: { fontSize: 15, color: '#666' },
   points: { fontSize: 48, fontWeight: '700' },
   sub: { fontSize: 14, color: '#666' },

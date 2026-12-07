@@ -1,6 +1,7 @@
 // 実行: node src/rules.test.js
 import assert from 'node:assert/strict';
-import { RULES, emptyState, login, addGame, addVideo, videosLeft } from './rules.js';
+import { RULES, emptyState, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest } from './rules.js';
+import { mailUrl, newId } from './exchange.js';
 
 // ログボ：同じ日は1回だけ
 let r = login(emptyState(), '2026-12-01');
@@ -28,5 +29,28 @@ assert.equal(videosLeft(s, '2026-12-02'), RULES.videoPerDay);
 s = { ...emptyState(), points: 999, lastActive: '2026-01-01' };
 assert.equal(addGame(s, '2026-06-30').state.points, 999 + RULES.gamePt); // 180日目はセーフ
 assert.equal(addGame(s, '2026-07-01').state.points, RULES.gamePt);
+
+// 交換：足りないとダメ、足りれば引いて履歴に残す、取り消すと元どおり
+s = { ...emptyState(), points: 60000 };
+assert.equal(requestExchange(s, 1000, 'A', '2026-12-01').request, null); // 100,000pt 必要
+assert.equal(requestExchange(s, 700, 'A', '2026-12-01').request, null); // ない金額
+r = requestExchange(s, 500, 'A', '2026-12-01');
+assert.equal(r.state.points, 10000);
+assert.deepEqual(r.state.requests[0], { id: 'A', yen: 500, pt: 50000, date: '2026-12-01' });
+assert.deepEqual(cancelRequest(r.state, 'A').points, 60000);
+assert.equal(cancelRequest(r.state, 'A').requests.length, 0);
+
+// 履歴は10件まで
+s = { ...emptyState(), points: 50000 * 12 };
+for (let i = 0; i < 12; i++) s = requestExchange(s, 500, `R${i}`, '2026-12-01').state;
+assert.equal(s.requests.length, RULES.keepRequests);
+assert.equal(s.requests[0].id, 'R11');
+
+// メールの中身：番号・金額・ユーザーIDが入る
+const url = mailUrl({ id: 'A', yen: 500, pt: 50000, date: '2026-12-01' }, 'U1', 'x@example.com');
+assert.ok(url.startsWith('mailto:x@example.com?subject='));
+const body = decodeURIComponent(url.split('&body=')[1]);
+assert.ok(body.includes('申し込み番号: A') && body.includes('500円分') && body.includes('ユーザーID: U1'));
+assert.match(newId(), /^[0-9A-Z]{6}$/);
 
 console.log('rules: OK');
