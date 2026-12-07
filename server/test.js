@@ -39,9 +39,10 @@ function rawToDer(raw) {
   return Uint8Array.from([0x30, body.length, ...body]);
 }
 const b64url = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// Googleと同じく、%をもどした文字に署名する（日本語の報酬名で確かめる）
 async function ssvUrl(params) {
   const q = new URLSearchParams(params).toString();
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, new TextEncoder().encode(q)));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, new TextEncoder().encode(decodeURIComponent(q))));
   return `https://x.dev/ssv?${q}&signature=${b64url(rawToDer(sig))}&key_id=123`;
 }
 
@@ -76,7 +77,7 @@ assert.equal((await call('/api/game', me)).gained, RULES.gamePt);
 assert.equal((await call('/api/game', me)).gained, 0);
 
 // 動画：Googleの正しい署名の知らせだけ数える。同じ知らせは2回数えない
-const base = { ad_network: '1', ad_unit: '2', custom_data: 'video', reward_amount: '50', reward_item: 'pt', timestamp: String(now), transaction_id: 'T1', user_id: a.uid };
+const base = { ad_network: '1', ad_unit: '2', custom_data: 'video', reward_amount: '50', reward_item: 'ポイント', timestamp: String(now), transaction_id: 'T1', user_id: a.uid };
 const good = await ssvUrl(base);
 assert.equal((await call(good.slice(12), null, 'GET')).status, 200);
 assert.equal((await call(good.slice(12), null, 'GET')).status, 200);

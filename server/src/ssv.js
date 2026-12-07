@@ -29,9 +29,11 @@ export async function verifySsv(url, getKeys = googleKeys) {
   let key = (await getKeys())[keyId];
   if (!key) key = (await getKeys(true))[keyId]; // Googleが鍵を新しくしたとき
   if (!key) return null;
-  let raw;
+  // Googleは「%E3%83…」を元の文字（ポイント など）にもどした形に署名する
+  let raw, msg;
+  try { msg = decodeURIComponent(q.slice(0, at)); } catch { return null; }
   try { raw = derToRaw(b64decode(sig)); } catch { return null; }
-  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, raw, new TextEncoder().encode(q.slice(0, at)));
+  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, raw, new TextEncoder().encode(msg));
   return ok ? Object.fromEntries(p) : null;
 }
 
