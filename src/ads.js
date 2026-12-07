@@ -1,10 +1,12 @@
 import { TestIds } from 'react-native-google-mobile-ads';
 
-// AdMobに登録したら、ここに本物の広告IDを入れる。空のあいだはテスト広告が出る（売上は0）
-const PROD = { banner: '', rect: '', rewarded: '', interstitial: '' };
-const TEST = { banner: TestIds.BANNER, rect: TestIds.BANNER, rewarded: TestIds.REWARDED, interstitial: TestIds.INTERSTITIAL };
+// AdMobの本物の広告ID（2026-12-07登録）。開発中(__DEV__)はテスト広告が出る
+const PROD = { banner: 'ca-app-pub-6639952047790382/6141523359', rect: 'ca-app-pub-6639952047790382/5147298043', rewarded: 'ca-app-pub-6639952047790382/5235314991', interstitial: 'ca-app-pub-6639952047790382/5858131521',
+  double: 'ca-app-pub-6639952047790382/5670429268', loginX2: 'ca-app-pub-6639952047790382/9327758191', cont: 'ca-app-pub-6639952047790382/1232103765' };
+const TEST = { banner: TestIds.BANNER, rect: TestIds.BANNER, rewarded: TestIds.REWARDED, interstitial: TestIds.INTERSTITIAL,
+  double: TestIds.REWARDED, loginX2: TestIds.REWARDED, cont: TestIds.REWARDED };
 
-export const AD = !__DEV__ && PROD.banner ? PROD : TEST;
+export const AD = !__DEV__ && Object.values(PROD).every(Boolean) ? PROD : TEST;
 
 // 追跡の許可(ATT)を聞かずに出すため、ユーザーに合わせない広告だけにする
 export const REQ = { requestNonPersonalizedAdsOnly: true };

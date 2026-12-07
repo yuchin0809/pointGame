@@ -7,7 +7,7 @@ import { ZenKakuGothicNew_500Medium, ZenKakuGothicNew_700Bold, ZenKakuGothicNew_
 import mobileAds, { BannerAd, BannerAdSize, useRewardedAd, useInterstitialAd } from 'react-native-google-mobile-ads';
 import Game from './src/game/Game';
 import { AD, REQ, INTERSTITIAL_EVERY } from './src/ads';
-import { RULES, dayKey, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest } from './src/rules';
+import { RULES, dayKey, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest, doubleLogin, canDoubleLogin } from './src/rules';
 import { EXCHANGE_EMAIL, TRADEMARK, newId, mailUrl } from './src/exchange';
 import { load, save } from './src/store';
 import { scheduleDaily } from './src/notify';
@@ -25,10 +25,11 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [gained, setGained] = useState(0);
   const [info, setInfo] = useState(null); // ゲームから来た結果の中身（ステージ・たおした数など）
+  const [doubled, setDoubled] = useState(false); // この結果で「動画で2倍」を使ったか
   const plays = useRef(0);
   const watched = useRef(false);
   const busy = useRef(false);
-  const rewarded = useRewardedAd(AD.rewarded, REQ);
+  const contDone = useRef(null); // コンティニュー動画を見終わったらゲームに知らせる
   const inter = useInterstitialAd(AD.interstitial, REQ);
 
   const apply = (fn, state = s) => {
@@ -49,19 +50,30 @@ export default function App() {
     });
   }, []);
 
-  // 広告は見終わったら次のを読み込んでおく
-  useEffect(() => { rewarded.load(); }, [rewarded.load]);
-  useEffect(() => { if (rewarded.isClosed) rewarded.load(); }, [rewarded.isClosed]);
-  useEffect(() => { inter.load(); }, [inter.load]);
-  useEffect(() => { if (inter.isClosed) inter.load(); }, [inter.isClosed]);
-
-  useEffect(() => {
-    if (!rewarded.isEarnedReward || !s) return;
+  // 動画広告は4か所。場所ごとに広告の枠を分けて、AdMobでどこが稼いでるか見えるようにする
+  const rewarded = useReward(AD.rewarded, () => {
     watched.current = true;
     const g = apply(addVideo);
     if (screen === 'result') setGained((x) => x + g);
     else if (g) setMsg(`動画で +${g}pt ゲット！`);
-  }, [rewarded.isEarnedReward]);
+  });
+  const double = useReward(AD.double, () => {
+    watched.current = true;
+    setDoubled(true);
+    const g = apply(addGame);
+    setGained((x) => x + g);
+  });
+  const loginX2 = useReward(AD.loginX2, () => {
+    const g = apply(doubleLogin);
+    if (g) setMsg(`ログインボーナス2倍！ +${g}pt`);
+  });
+  const cont = useReward(AD.cont, () => {
+    contDone.current?.();
+    contDone.current = null;
+  });
+
+  useEffect(() => { inter.load(); }, [inter.load]);
+  useEffect(() => { if (inter.isClosed) inter.load(); }, [inter.isClosed]);
 
   const go = (next) => {
     setMsg('');
@@ -71,6 +83,8 @@ export default function App() {
   // ゲームの結果画面とアプリの結果画面を1つにまとめるため、ゲームは info（見せたい中身）も渡せる
   const finishGame = (score, gameInfo) => {
     watched.current = false;
+    contDone.current = null;
+    setDoubled(false);
     setInfo(gameInfo && Array.isArray(gameInfo.lines) ? gameInfo : null);
     setGained(apply(addGame));
     setScreen('result');
@@ -115,6 +129,8 @@ export default function App() {
   if (!s || !fontsLoaded) return null;
   const left = videosLeft(s, dayKey());
   const canVideo = rewarded.isLoaded && left > 0;
+  // ゲームに渡す：ready なら「動画でコンティニュー」を出してよい。show(cb) で動画 → 見終わったら cb()
+  const contAd = { ready: cont.isLoaded, show: (cb) => { contDone.current = cb; cont.show(); } };
   const toGo = RULES.minExchangePt - s.points;
   const ground = screen === 'game' ? C.game : screen === 'exchange' ? C.cream : C.yellow;
 
@@ -152,7 +168,13 @@ export default function App() {
                 {!!msg && <Text style={[T.black, st.msg]}>{msg}</Text>}
               </View>
 
-              <Stamps streak={s.streak} />
+              <Stamps streak={s.streak}>
+                {canDoubleLogin(s, dayKey()) && (
+                  <Btn style={st.x2} disabled={!loginX2.isLoaded} onPress={() => loginX2.show()} label="動画を見てログインボーナスを2倍にする">
+                    <Text style={[T.black, st.x2Text]}>▶ 動画でログボ2倍</Text>
+                  </Btn>
+                )}
+              </Stamps>
 
               <View style={[st.pad, st.gap]}>
                 <Btn style={st.primary} shadow={C.olive} onPress={() => go('game')} label="ゲームであそぶ">
@@ -176,7 +198,7 @@ export default function App() {
                 </Btn>
               </View>
               <View style={st.main}>
-                <Game onFinish={finishGame} />
+                <Game onFinish={finishGame} continueAd={contAd} />
               </View>
             </View>
           )}
@@ -194,6 +216,11 @@ export default function App() {
                   <Text style={[T.bold, st.small]}>合計 {num(s.points)}pt</Text>
                 </View>
               </View>
+
+              {/* 広告（四角）からはなすため、2倍ボタンは上のほうに置く */}
+              <Btn style={st.x2Big} disabled={doubled || !double.isLoaded} dim={!doubled} onPress={() => double.show()} label="動画を見てゲームのポイントを2倍にする">
+                <Text style={[T.display, st.x2BigText]}>{doubled ? '2倍にした！' : `▶ 動画でポイント2倍 +${RULES.gamePt}pt`}</Text>
+              </Btn>
 
               {!!info?.lines.length && (
                 <View style={[st.card, st.lines]}>
@@ -297,6 +324,17 @@ export default function App() {
   );
 }
 
+// 動画広告1つぶん：読み込み → 見終わったら onEarn → 次のを読み込む
+function useReward(unitId, onEarn) {
+  const ad = useRewardedAd(unitId, REQ);
+  const earn = useRef(onEarn);
+  earn.current = onEarn; // いつも最新の画面・ポイントで処理するため
+  useEffect(() => { ad.load(); }, [ad.load]);
+  useEffect(() => { if (ad.isClosed) ad.load(); }, [ad.isClosed]);
+  useEffect(() => { if (ad.isEarnedReward) earn.current(); }, [ad.isEarnedReward]);
+  return ad;
+}
+
 // 押すと沈むボタン（太い黒ふち＋ずらした影）
 function Btn({ onPress, disabled, style, shadow = C.ink, label, dim = true, children }) {
   return (
@@ -314,7 +352,7 @@ function Btn({ onPress, disabled, style, shadow = C.ink, label, dim = true, chil
 }
 
 // ログインスタンプ：来た日は赤い「済」、今日は黄色、7日目は黒
-function Stamps({ streak }) {
+function Stamps({ streak, children }) {
   const today = ((Math.max(streak, 1) - 1) % RULES.streakDays) + 1;
   return (
     <View style={[st.card, st.stampCard]}>
@@ -338,6 +376,7 @@ function Stamps({ streak }) {
           );
         })}
       </View>
+      {children}
     </View>
   );
 }
@@ -391,6 +430,10 @@ const st = StyleSheet.create({
   primaryText: { fontSize: 21, color: C.yellow },
   videoSmall: { height: 54, backgroundColor: C.paper, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },
   videoSmallText: { fontSize: 16, color: C.ink },
+  x2: { height: 44, backgroundColor: C.yellow, borderRadius: 12, ...hard(3) },
+  x2Text: { fontSize: 14, color: C.ink },
+  x2Big: { height: 56, borderRadius: 16, backgroundColor: C.ink, shadowColor: C.olive, ...hard(4) },
+  x2BigText: { fontSize: 16, color: C.yellow },
   redChip: { backgroundColor: C.red, color: C.paper, fontSize: 13 },
 
   gameHead: { height: 56, paddingHorizontal: 20, justifyContent: 'center' },

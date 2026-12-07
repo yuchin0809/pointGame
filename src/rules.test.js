@@ -1,6 +1,6 @@
 // 実行: node src/rules.test.js
 import assert from 'node:assert/strict';
-import { RULES, emptyState, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest } from './rules.js';
+import { RULES, emptyState, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest, doubleLogin, canDoubleLogin } from './rules.js';
 import { mailUrl, newId } from './exchange.js';
 
 // ログボ：同じ日は1回だけ
@@ -17,6 +17,17 @@ assert.equal(s.points, 7 * RULES.loginPt + RULES.streakBonusPt);
 // 1日あけたら連続はリセット（月またぎも連続として数える）
 assert.equal(login(s, '2026-12-09').state.streak, 1);
 assert.equal(login({ ...s, lastLogin: '2026-11-30', streak: 3 }, '2026-12-01').state.streak, 4);
+
+// ログボ2倍：ログインした日だけ、1日1回。7日目はボーナスごと2倍
+assert.equal(doubleLogin(emptyState(), '2026-12-01').gained, 0); // まだログインしてない
+r = login(emptyState(), '2026-12-01');
+let d2 = doubleLogin(r.state, '2026-12-01');
+assert.equal(d2.gained, RULES.loginPt);
+assert.equal(d2.state.points, 2 * RULES.loginPt);
+assert.equal(canDoubleLogin(d2.state, '2026-12-01'), false);
+assert.equal(doubleLogin(d2.state, '2026-12-01').gained, 0);
+assert.equal(canDoubleLogin(login(d2.state, '2026-12-02').state, '2026-12-02'), true); // 次の日はまたできる
+assert.equal(doubleLogin(s, '2026-12-07').gained, RULES.loginPt + RULES.streakBonusPt);
 
 // 動画は1日の上限まで、次の日に戻る
 s = emptyState();
