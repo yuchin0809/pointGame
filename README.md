@@ -102,7 +102,9 @@ export default function Game({ onFinish }) {
 - [ ] 部品の安全チェック → `npm install` → 開発用ビルドで動作確認
 - [x] 交換画面（メールで申し込み）
 - [x] 交換の受付用メールアドレス（pointgame@muse.ai）を `src/exchange.js` に登録
-- [ ] AdMob登録（18歳以上が必要なので親の名前）→ 本物の広告IDに差しかえ
+- [x] AdMobにアプリと広告4つを登録→本物の広告IDに差しかえ（2026-12-07。src/ads.js・app.json）
+- [ ] AdMobの支払い・税金の設定（18歳以上が必要なので親の名前で。親がやる）
+- [ ] App Storeに出したら、AdMobでストアとつなぐ（審査が始まる）＋app-ads.txtを置く
 - [ ] 利用規約（有効期限・交換条件を書く）
 - [ ] 見た目の作り込み
 - [ ] App Store 審査提出
