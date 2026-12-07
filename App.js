@@ -14,6 +14,7 @@ export default function App() {
   const [screen, setScreen] = useState('home'); // home | game | result | exchange
   const [msg, setMsg] = useState('');
   const [gained, setGained] = useState(0);
+  const [info, setInfo] = useState(null); // ゲームから来た結果の中身（ステージ・たおした数など）
   const plays = useRef(0);
   const watched = useRef(false);
   const busy = useRef(false);
@@ -51,18 +52,20 @@ export default function App() {
     setGained((x) => x + g);
   }, [rewarded.isEarnedReward]);
 
-  const finishGame = () => {
+  // ゲームの結果画面とアプリの結果画面を1つにまとめるため、ゲームは info（見せたい中身）も渡せる
+  const finishGame = (score, gameInfo) => {
     watched.current = false;
+    setInfo(gameInfo && Array.isArray(gameInfo.lines) ? gameInfo : null);
     setGained(apply(addGame));
     setScreen('result');
   };
 
-  const backHome = () => {
+  const leaveResult = (next) => {
     plays.current += 1;
     // 動画を見た直後には全画面広告を出さない
     if (plays.current % INTERSTITIAL_EVERY === 0 && !watched.current && inter.isLoaded) inter.show();
     setMsg('');
-    setScreen('home');
+    setScreen(next);
   };
 
   const openMail = (r) => Linking.openURL(mailUrl(r, s.uid)).catch(() => setMsg('メールアプリを開けなかった'));
@@ -145,8 +148,21 @@ export default function App() {
           {screen === 'game' && <Game onFinish={finishGame} />}
 
           {screen === 'result' && (
-            <View style={styles.center}>
+            <ScrollView contentContainerStyle={styles.list}>
+              {!!info?.title && <Text style={styles.gameTitle}>{info.title}</Text>}
+              {!!info?.sub && <Text style={styles.sub}>{info.sub}</Text>}
               <Text style={styles.points}>+{gained}pt</Text>
+              {!!info && (
+                <View style={styles.card}>
+                  {info.lines.map((l, i) => (
+                    <View key={i} style={styles.line}>
+                      <Text style={styles.sub}>{l.label}</Text>
+                      <Text style={styles.value}>{l.value}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {!!info?.note && <Text style={styles.note}>{info.note}</Text>}
               <BannerAd unitId={AD.rect} size={BannerAdSize.MEDIUM_RECTANGLE} requestOptions={REQ} />
               <Pressable
                 style={[styles.btn, (!rewarded.isLoaded || left <= 0) && styles.off]}
@@ -155,10 +171,15 @@ export default function App() {
               >
                 <Text style={styles.btnText}>▶ 動画を見て +{RULES.videoPt}pt（今日あと{left}回）</Text>
               </Pressable>
-              <Pressable onPress={backHome}>
-                <Text style={styles.link}>ホームへ</Text>
-              </Pressable>
-            </View>
+              <View style={styles.row}>
+                <Pressable onPress={() => leaveResult('game')}>
+                  <Text style={styles.link}>もう1回あそぶ</Text>
+                </Pressable>
+                <Pressable onPress={() => leaveResult('home')}>
+                  <Text style={styles.link}>ホームへ</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           )}
         </View>
 
@@ -186,4 +207,9 @@ const styles = StyleSheet.create({
   link: { fontSize: 15, color: '#444', padding: 12 },
   note: { fontSize: 12, color: '#999', textAlign: 'center' },
   banner: { paddingTop: 16, alignItems: 'center' },
+  gameTitle: { fontSize: 32, fontWeight: '900' },
+  card: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 12, padding: 14, gap: 8 },
+  line: { flexDirection: 'row', justifyContent: 'space-between' },
+  value: { fontSize: 15, fontWeight: '700' },
+  row: { flexDirection: 'row', gap: 8 },
 });
