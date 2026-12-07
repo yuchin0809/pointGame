@@ -254,7 +254,7 @@ export function step(w, dt) {
 
   // 自機：指の位置に向かってすばやく動く
   if (w.phase !== 'dead') {
-    w.targetX = Math.max(24, Math.min(W - 24, w.targetX));
+    w.targetX = Math.max(44, Math.min(W - 44, w.targetX)); // となりの隊員が画面から出ないように
     const dx = w.targetX - p.x;
     const maxMove = 1400 * dt;
     p.x += Math.max(-maxMove, Math.min(maxMove, dx));

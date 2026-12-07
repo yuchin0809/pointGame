@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>コメットすいはんき（テスト版）</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <!-- 「ホーム画面に追加」したとき、ブラウザの枠なし（戻るボタンもなし）で開く -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="すいはんき">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <style>
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #0b0620;
+      overscroll-behavior: none;          /* 引っぱって更新・ゴムみたいにのびる動きを止める */
+      touch-action: pan-y;                /* 横スワイプとピンチ拡大はブラウザに使わせない */
+      -webkit-touch-callout: none;        /* 長押しメニューを出さない */
+      -webkit-user-select: none; user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    #root { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
+    /* スマホを横にしたときは「縦にしてね」を出す */
+    #rotate { display: none; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      #rotate {
+        display: flex; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
+        background: #140a33; color: #fff; font-size: 20px; font-weight: 800; text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="rotate">スマホを縦にして遊んでね 📱</div>
+  <script>
+    // ① 左右にスワイプしても「前のページに戻る」にならないようにする
+    //    （履歴に同じページをもう1つ積んでおき、戻られたらまた積む。ゲームはそのまま続く）
+    history.pushState({ game: 1 }, '');
+    addEventListener('popstate', () => history.pushState({ game: 1 }, ''));
+
+    // ② 画面のはしから指をすべらせる「戻る／進む」のしぐさを止める
+    addEventListener('touchstart', (e) => {
+      const x = e.touches[0].clientX;
+      if (x < 24 || x > innerWidth - 24) e.preventDefault();
+    }, { passive: false });
+
+    // ③ 指を動かしても画面がスクロール・拡大しないようにする
+    //    （格納庫のように、中身がスクロールできる場所だけは上下スクロールOK）
+    addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1) { e.preventDefault(); return; }
+      for (let el = e.target; el && el !== document.body; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return;
+      }
+      e.preventDefault();
+    }, { passive: false });
+    addEventListener('gesturestart', (e) => e.preventDefault()); // iPhone のピンチ拡大
+    addEventListener('dblclick', (e) => e.preventDefault());    // ダブルタップ拡大
+    addEventListener('contextmenu', (e) => e.preventDefault()); // 長押しメニュー
+  </script>
+  <script src="game.js"></script>
+</body>
+</html>
