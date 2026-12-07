@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "PointGame",
+    "slug": "pointgame",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios"],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.yuchin0809.pointgame",
+      "buildNumber": "1",
+      "deploymentTarget": "17.0",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "ja"
+      }
+    },
+    "plugins": [
+      ["react-native-google-mobile-ads", { "iosAppId": "ca-app-pub-3940256099942544~1458002511" }],
+      "expo-notifications"
+    ]
+  }
+}
