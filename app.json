@@ -5,7 +5,9 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": ["ios"],
+    "platforms": [
+      "ios"
+    ],
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.yuchin0809.pointgame",
@@ -17,8 +19,19 @@
       }
     },
     "plugins": [
-      ["react-native-google-mobile-ads", { "iosAppId": "ca-app-pub-6639952047790382~8127016303" }],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-6639952047790382~8127016303"
+        }
+      ],
       "expo-notifications"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d8c51f5b-ce6c-48e0-bf66-91c6e1c13799"
+      }
+    },
+    "owner": "yuuuu21412"
   }
 }
