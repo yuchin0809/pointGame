@@ -38,17 +38,88 @@ export const ENEMY_TYPES = {
   carrot: { name: 'ニンジン星人', hp: 14, r: 15, speed: 150, minStage: 2 },
   eggplant: { name: 'ナス星人', hp: 55, r: 19, speed: 38, minStage: 3 },
   shiitake: { name: 'シイタケ星人', hp: 30, r: 18, speed: 34, minStage: 4, shoots: true },
+  // ステージ11から（2周目）出てくる新しい野菜星人
+  kabocha: { name: 'カボチャ星人', hp: 75, r: 20, speed: 36, minStage: 11, coins: 4 }, // 固いけど、倒すとコメがざくざく
+  renkon: { name: 'レンコン星人', hp: 34, r: 17, speed: 46, minStage: 13, shoots: true, spread: true }, // 3方向に撃ってくる
 };
+// 隕石（「流星群」のステージだけ）。固くて、こわすとコメがたくさん出る。ぶつかるとダメージ
+export const METEOR = { hp: 40, r: 22, every: 3.0, coins: 6 };
 
-// ボス。ステージごとに順番に出てくる。weak: 弱点の味
+// ボス。ステージごとに順番に出てくる（10体で1周。2周目からは固くなる）。weak: 弱点の味
+// ボスごとに「得意技」がちがう。最初のほうのボスは単調で、先に進むほど派手な技を使うボスが出てくる
+// attacks: ふだんの攻撃 / rage: 体力が半分を切ると「怒りモード」になって増える技（空なら、速くなるだけ）
+// names: 技の名前（攻撃のときに出る）
+// 技の種類：aim3 ねらい撃ち / rain 弾の雨 / ring 円形 / charge 体当たり / spiral うずまき弾 / split 分裂弾
+//          minions 子分よび / bomb ねらった場所で爆発 / tears 空から弾がふる / beam 予告つき極太ビーム
+//          twin 3本ビーム（すき間に逃げる） / sweep なぎはらいビーム
 export const BOSSES = [
-  { type: 'pepper', name: 'ピーマン大王', weak: 'sour', line: 'にがさは正義ピー', attacks: ['aim3', 'rain'] },
-  { type: 'carrot', name: 'ニンジン将軍', weak: 'salty', line: 'カロテンの力を思い知れ', attacks: ['aim3', 'ring'] },
-  { type: 'eggplant', name: 'ナス魔人', weak: 'mild', line: 'ナスがままに…', attacks: ['ring', 'rain'] },
-  { type: 'shiitake', name: 'シイタケ提督', weak: 'sour', line: 'ダシをとってやる', attacks: ['aim3', 'ring', 'rain'] },
-  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'salty', line: '森ごと食らえ', attacks: ['ring', 'aim3', 'rain'] },
+  { type: 'pepper', name: 'ピーマン大王', weak: 'sour', line: 'にがさは正義ピー', rageLine: 'ピーマンを残すなー！',
+    attacks: ['aim3', 'rain'], rage: [], names: { aim3: 'にがにが弾！', rain: 'タネの雨！' } },
+  { type: 'carrot', name: 'ニンジン将軍', weak: 'salty', line: 'カロテンの力を思い知れ', rageLine: '全軍、突撃ーっ！',
+    attacks: ['aim3', 'charge'], rage: [], names: { charge: 'ニンジン突撃！' } },
+  { type: 'eggplant', name: 'ナス魔人', weak: 'mild', line: 'ナスがままに…', rageLine: 'ナスすべなし…と思うなよ',
+    attacks: ['spiral', 'ring'], rage: [], names: { spiral: 'ナスうずまき！', ring: 'むらさきの輪！' } },
+  { type: 'shiitake', name: 'シイタケ提督', weak: 'sour', line: 'ダシをとってやる', rageLine: '胞子をばらまけ！',
+    attacks: ['split', 'aim3', 'minions'], rage: ['ring'], names: { split: '胞子爆弾！', minions: '出てこい、子分！' } },
+  { type: 'tomato', name: 'トマト男爵', weak: 'salty', line: 'グチャっとしてやるトマ', rageLine: '完熟ーっ！',
+    attacks: ['bomb', 'aim3'], rage: ['rain'], names: { bomb: 'トマト爆弾！' } },
+  { type: 'onion', name: 'タマネギ伯爵', weak: 'mild', line: '泣くがいい…', rageLine: '目にしみるだろう！',
+    attacks: ['tears', 'ring'], rage: ['spiral'], names: { tears: '涙の雨…！', ring: '輪切りリング！' } },
+  { type: 'negi', name: '長ネギ将校', weak: 'sour', line: '鍋に入れてやるネギ', rageLine: 'ネギ全開！',
+    attacks: ['beam', 'aim3'], rage: ['split'], names: { beam: 'ネギビーム！' } },
+  { type: 'celery', name: 'セロリ大佐', weak: 'salty', line: 'このクセがたまらんだろう', rageLine: 'スジまで食らえ！',
+    attacks: ['sweep', 'rain'], rage: ['charge'], names: { sweep: 'セロリのムチ！' } },
+  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'mild', line: '森ごと食らえ', rageLine: '大森林の怒りを見よ！',
+    attacks: ['twin', 'minions', 'ring'], rage: ['spiral', 'charge'], names: { twin: '大樹の柱！', minions: '森の兵隊！' } },
+  { type: 'goya', name: 'ゴーヤ帝王', weak: 'sour', line: 'にがみこそ王の味', rageLine: '真のにがさを知れ！！',
+    attacks: ['beam', 'spiral', 'bomb', 'twin'], rage: ['sweep', 'tears', 'split'], names: { beam: 'にがみビーム！', twin: '帝王の柱！', sweep: 'ゴーヤなぎはらい！' } },
 ];
-export const bossOf = (stage) => BOSSES[(stage - 1) % BOSSES.length];
+// ビームの数字（warn: 予告の秒数 / fire: 撃っている秒数 / width: 太さ）
+export const BEAM = { warn: 0.95, fire: 0.6, width: 34 };
+
+// ---------- ステージ11から（2周目から）の変化 ----------
+// 同じボスが2周目に来ると「激辛」になる：名前・オーラの色が変わり、新しい技をおぼえる
+// 新しい技：wall 弾の壁（すき間をくぐる） / homing 追いかけ弾 / checker 交互ビーム（光る道が入れかわる）
+export const LOOP = [
+  null,
+  { prefix: '激辛', aura: '#ff3b1f', label: '2周目' },
+  { prefix: '超激辛', aura: '#b44dff', label: '3周目' },
+  { prefix: '伝説の', aura: 'rainbow', label: '4周目〜' },
+];
+const LOOP_SKILLS = ['wall', 'homing', 'checker'];
+export const loopOf = (stage) => Math.floor((stage - 1) / BOSSES.length);
+const bossCache = {};
+export function bossOf(stage) {
+  const i = (stage - 1) % BOSSES.length;
+  const loop = Math.min(loopOf(stage), LOOP.length - 1);
+  const key = `${i}-${loop}`;
+  if (bossCache[key]) return bossCache[key];
+  const base = BOSSES[i];
+  if (loop === 0) return (bossCache[key] = { ...base, loop: 0 });
+  const a = LOOP_SKILLS[i % 3]; // 2周目からおぼえる技
+  const b = LOOP_SKILLS[(i + 1) % 3]; // 3周目から、怒るとさらに使う技
+  return (bossCache[key] = {
+    ...base,
+    loop,
+    name: `${LOOP[loop].prefix}${base.name}`,
+    aura: LOOP[loop].aura,
+    attacks: base.attacks.concat(a),
+    rage: loop >= 2 ? base.rage.concat(b) : base.rage,
+  });
+}
+
+// 「ステージのくせ」：ステージ11からは、ステージごとにルールが1つ変わる（6種類を順番に。ボスとの組み合わせは30ステージで1周）
+export const MODS = {
+  swarm: { name: '大群', text: '弱いザコが大群で来る！コンボのチャンス', color: '#5dff7a' },
+  gold: { name: '黄金', text: '金ピーマンが何度も来る！', color: '#ffd400' },
+  meteor: { name: '流星群', text: '隕石がふってくる。こわすとコメざくざく', color: '#ff9f1c' },
+  giant: { name: '巨大化', text: '敵が大きくて固い。そのかわりコメ3倍', color: '#ff5d8f' },
+  speed: { name: '高速', text: '敵も弾も速い！そのかわり点数1.5倍', color: '#4dc3ff' },
+  fever: { name: 'フィーバー', text: '10コンボでRUSH！RUSHも長い', color: '#ff7ef0' },
+};
+export const MOD_FROM = 11;
+const MOD_ORDER = ['swarm', 'gold', 'meteor', 'giant', 'speed', 'fever'];
+export const modOf = (stage) => (stage < MOD_FROM ? null : MOD_ORDER[(stage - MOD_FROM) % MOD_ORDER.length]);
 
 // ステージの作り
 export const STAGE = {
@@ -129,6 +200,7 @@ export const newSave = () => ({
   upg: { pow: 1, rapid: 1, hp: 1 },
   crew: { ume: 1 }, // 持っている隊員とレベル
   slots: ['ume', null], // 左・右に乗る隊員
+  vib: true, // 振動 ON/OFF（格納庫で切りかえ）
   next: null, // クリアした直後だけ「次に出撃するステージ」が入る（次に開いたとき、格納庫をとばしてすぐ出撃するため）
 });
 

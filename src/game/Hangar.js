@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CREW, CREW_BY_ID, UPGRADES, SKILL_TEXT, CREW_MAX_LV, crewLvCost, bossOf } from './data.js';
-import { Cooker, Onigiri, Veggie, AttrChip } from './sprites.js';
+import { Cooker, Onigiri, Veggie, AttrChip, StageTags } from './sprites.js';
 
 export default function Hangar({ save, stage, setStage, onChange, onStart }) {
   const [slot, setSlot] = useState(0); // いま選んでいる席（0=左, 1=右）
@@ -40,6 +40,9 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
         <Text style={h.sub}>〜 野菜星人から 銀河の食卓を守れ 〜</Text>
       </View>
       <Text style={h.coins}>米 {save.coins} コメ　　ハイスコア {save.best}点</Text>
+      <Pressable style={h.vib} hitSlop={6} onPress={() => onChange({ ...save, vib: save.vib === false })}>
+        <Text style={h.vibText}>振動 {save.vib === false ? 'OFF' : 'ON'}</Text>
+      </Pressable>
 
       {/* ステージとボス */}
       <View style={h.card}>
@@ -63,6 +66,7 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
             <Text style={h.small}>「{boss.line}」</Text>
           </View>
         </View>
+        <StageTags stage={stage} />
       </View>
 
       <Pressable style={({ pressed }) => [h.go, pressed && { transform: [{ scale: 0.97 }] }]} onPress={onStart}>
@@ -171,6 +175,8 @@ const h = StyleSheet.create({
   title2: { color: '#7dffb3', marginTop: -8, fontSize: 34, transform: [{ rotate: '4deg' }], textShadowColor: '#3a2cff' },
   sub: { color: '#fff', fontSize: 12, marginTop: 2 },
   coins: { color: '#ffd23f', fontWeight: '800', textAlign: 'center' },
+  vib: { alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff44' },
+  vibText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   card: { backgroundColor: '#ffffff12', borderRadius: 14, padding: 12, gap: 8, borderWidth: 1, borderColor: '#ffffff22' },
   row: { flexDirection: 'row', alignItems: 'center' },
   stageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

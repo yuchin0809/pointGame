@@ -2,7 +2,7 @@
 // 画面（React Native）とは切りはなしてあるので、node でテストできる
 import {
   ENEMY_TYPES, STAGE, bossOf, hpScale, coinValue, playerStats,
-  COMBO, comboMul, tierOf, RUSH, GOLD, NO_DAMAGE_RATE,
+  COMBO, comboMul, tierOf, RUSH, GOLD, NO_DAMAGE_RATE, BEAM, METEOR, modOf, MODS,
 } from './data.js';
 
 // 決まった順番の乱数（テストで同じ結果を出すため）
@@ -20,12 +20,20 @@ export function makeRng(seed) {
 const PLAYER_R = 13; // 自機の当たり判定（見た目より小さめでやさしく）
 const MAX_BULLETS = 160;
 const MAX_FX = 220; // 演出の粒の上限（多すぎると重くなる）
-const FINISH_TIME = 1.1; // ボスを倒したあとの「タメ」の秒数
-const CLEAR_TIME = 3.6; // クリアの集計を見せる秒数（タップでとばせる）
+// ボスを倒したあとの流れ（本当の秒数）：ヒットストップ → 連鎖爆発 → 静寂 → 大爆発 → 花火とコメの雨 → 集計
+const HITSTOP = 0.2;
+const CHAIN_END = 1.75; // ここまで連鎖爆発
+const FINISH_TIME = 2.2; // ここで大爆発（CHAIN_END〜ここまでが静寂）
+const AFTER_TIME = 1.8; // 大爆発のあとの花火・コメの雨
+const CLEAR_TIME = AFTER_TIME + 3.6; // 集計を見せ終わるまで（タップでとばせる）
+export const AFTER = AFTER_TIME; // 画面（Play.js）が集計を出しはじめる時間
 const DEAD_TIME = 2.0;
+// 動画でコンティニュー：負けたあと、この秒数のあいだボタンを出して待つ（押さなければそのまま終わり）
+export const CONT_WAIT = 10;
 
 export function createWorld({ width, height, stage, save, seed = Date.now() }) {
   const stats = playerStats(save);
+  const mod = modOf(stage); // ステージ11からの「ステージのくせ」（なければ null）
   return {
     W: width,
     H: height,
@@ -39,6 +47,8 @@ export function createWorld({ width, height, stage, save, seed = Date.now() }) {
     targetX: width / 2,
     bullets: [],
     ebullets: [],
+    beams: [], // ボスのビーム（予告 → 発射）
+    emitters: [], // うずまき弾を出しつづけるもの
     enemies: [],
     coins: [],
     items: [],
@@ -69,7 +79,7 @@ export function createWorld({ width, height, stage, save, seed = Date.now() }) {
     rushCount: 0,
     rushScore: 0,
     hurtCount: 0,
-    goldPlanned: false,
+    goldCount: 0, // このステージで出した金ピーマンの数
     goldKilled: false,
     omen: 0, // 金ピーマンの前ぶれ（星が金色になる）
     bossLow: false,
@@ -77,6 +87,27 @@ export function createWorld({ width, height, stage, save, seed = Date.now() }) {
     tally: [], // クリア集計の行
     ndBonus: 0, // ノーダメージボーナス
     skip: false, // クリア集計をタップでとばす
+
+    // ---- ステージのくせ（ステージ11から。data.js の MODS）----
+    mod,
+    modShown: false,
+    rushAt: mod === 'fever' ? 10 : RUSH.at, // 何コンボでRUSHか
+    rushTime: RUSH.time + (mod === 'fever' ? 3 : 0),
+    rushMax: RUSH.maxTime + (mod === 'fever' ? 3 : 0),
+    scoreMul: mod === 'speed' ? 1.5 : 1,
+    speedMul: mod === 'speed' ? 1.3 : 1,
+    coinMul: mod === 'giant' ? 3 : 1,
+    goldMax: mod === 'gold' ? 3 : 1,
+    goldChance: mod === 'gold' ? 0.5 : GOLD.chance,
+    meteorT: 2,
+
+    // ---- 動画でコンティニュー（Play.js が contOffer を毎コマ書く）----
+    contOffer: false, // いまコンティニューの動画を出せるか（アプリの continueAd.ready）
+    waiting: false, // 負けたあと、コンティニューするか待っているところ
+    waitT: 0,
+    adOpen: false, // ボタンが押されて、動画を見ているところ（待ち時間を止める）
+    continued: false, // もうコンティニューした（1回のプレイで1回まで）
+    deadFrom: null, // やられたときの場面（コンティニューしたらここにもどる）
 
     // ---- 画面の演出（Play.js が見て描く）----
     slow: 0, // スローの残り秒数
@@ -86,7 +117,10 @@ export function createWorld({ width, height, stage, save, seed = Date.now() }) {
     slam: null, // 大きい文字 { text, sub, color, t, life }
     dark: 0, // 暗転のこさ
     darkTarget: 0,
-    buzz: 0, // 振動のお願いの回数（Play.js が増えたのを見てふるわせる）
+    buzzQ: [], // 振動のお願い（Play.js が取り出してふるわせる）
+    chainT: 0, // 連鎖爆発の間かく
+    fireworkT: 0,
+    rainT: 0,
   };
 }
 
@@ -107,8 +141,9 @@ function slowmo(w, secs, rate) {
   w.slow = Math.max(w.slow, secs);
   w.slowRate = rate;
 }
-function buzz(w) {
-  w.buzz += 1;
+// 振動のお願い。kind で振動のしかたが変わる（haptics.js）
+function buzz(w, kind) {
+  w.buzzQ.push(kind);
 }
 // 紙ふぶき・火花・吸いこまれる光
 function burst(w, kind, x, y, n, power = 1, hue = null) {
@@ -137,20 +172,35 @@ function popText(w, x, y, text, o = {}) {
 // ---------- 敵を出す ----------
 function makeEnemy(w, type, x, y, extra = {}) {
   const def = ENEMY_TYPES[type] || ENEMY_TYPES.pepper;
-  const hp = Math.round(def.hp * hpScale(w.stage) * (1 + 0.04 * w.wave));
-  return {
-    id: w.nextId++, type, x, y, vx: 0, vy: def.speed, hp, maxHp: hp, r: def.r,
-    boss: false, t: 0, flash: 0, pattern: 'straight', baseX: x, amp: 0,
-    fireT: 1 + w.rng() * 2, shoots: !!def.shoots, wave: w.wave, ...extra,
+  const big = w.mod === 'giant';
+  const hp = Math.round(def.hp * hpScale(w.stage) * (1 + 0.04 * w.wave) * (big ? 1.8 : 1));
+  const e = {
+    id: w.nextId++, type, x, y, vx: 0, vy: def.speed * (big ? 0.75 : 1), hp, maxHp: hp, r: def.r * (big ? 1.3 : 1),
+    boss: false, t: 0, flash: 0, pattern: 'straight', baseX: x, amp: 0, scale: big ? 1.4 : 1,
+    fireT: 1 + w.rng() * 2, shoots: !!def.shoots, spread: !!def.spread, wave: w.wave, ...extra,
   };
+  if (w.speedMul !== 1) { e.vy *= w.speedMul; e.vx *= w.speedMul; }
+  return e;
+}
+// 大群のザコ：小さくて弱い
+function makeSmall(w, x, y, extra) {
+  const e = makeEnemy(w, 'pepper', x, y, extra);
+  e.hp = e.maxHp = Math.max(1, Math.round(e.hp * 0.4));
+  e.r = 12;
+  e.scale = 0.7;
+  return e;
 }
 
 function pickType(w) {
   const ok = Object.keys(ENEMY_TYPES).filter((k) => ENEMY_TYPES[k].minStage <= w.stage);
-  return ok[Math.floor(w.rng() * ok.length)];
+  const t = ok[Math.floor(w.rng() * ok.length)];
+  // 弾を撃つ敵ばかりにならないように、撃つ敵は半分の確率でピーマンに入れかえる
+  return ENEMY_TYPES[t].shoots && w.rng() < 0.5 ? 'pepper' : t;
 }
 
 const FORMATIONS = ['row', 'snake', 'v', 'dive', 'rain', 'mix'];
+// ステージ11からは、新しい出かたも入る（pincer 両わきからはさみうち / escort カボチャと護衛）
+const FORMATIONS_2 = FORMATIONS.concat(['pincer', 'pincer', 'escort']);
 
 function spawnWave(w) {
   w.wave += 1;
@@ -159,8 +209,9 @@ function spawnWave(w) {
   const at = w.t;
   const add = (delay, e) => w.queue.push({ at: at + delay, e });
   // ステージ1の最初はやさしい形だけ
-  const pool = w.stage === 1 && w.wave <= 2 ? ['row', 'v'] : FORMATIONS;
-  const f = pool[Math.floor(rng() * pool.length)];
+  const pool = w.stage === 1 && w.wave <= 2 ? ['row', 'v'] : w.stage >= 11 ? FORMATIONS_2 : FORMATIONS;
+  let f = pool[Math.floor(rng() * pool.length)];
+  if (w.mod === 'swarm' && rng() < 0.6) f = 'swarm';
   const margin = 40;
 
   if (f === 'row') {
@@ -184,9 +235,28 @@ function spawnWave(w) {
     for (let i = 0; i < 4; i++) add(i * 0.6, makeEnemy(w, type, margin + rng() * (W - margin * 2), -30, { pattern: 'dive' }));
   } else if (f === 'rain') {
     for (let i = 0; i < 7; i++) add(i * 0.45, makeEnemy(w, pickType(w), margin + rng() * (W - margin * 2), -30));
+  } else if (f === 'swarm') {
+    // 大群：小さいザコが左右から2列のへびになって、どっと来る
+    for (let i = 0; i < 14; i++) {
+      const left = i % 2 === 0;
+      add(Math.floor(i / 2) * 0.22, makeSmall(w, left ? W * 0.3 : W * 0.7, -30, { pattern: 'sine', amp: W * 0.2 * (left ? 1 : -1), vy: 115 }));
+    }
+  } else if (f === 'pincer') {
+    // はさみうち：画面の両わきから、ななめに入ってくる
+    for (let i = 0; i < 6; i++) {
+      const left = i % 2 === 0;
+      add(Math.floor(i / 2) * 0.5, makeEnemy(w, pickType(w), left ? -20 : W + 20, 40 + i * 22, { vx: (left ? 1 : -1) * 120, vy: 55 }));
+    }
+  } else if (f === 'escort') {
+    // 護衛：まん中に固いカボチャ、まわりをレンコンやピーマンが守る
+    add(0, makeEnemy(w, 'kabocha', W / 2, -30));
+    for (let i = 0; i < 4; i++) {
+      const off = (i < 2 ? -1 : 1) * (60 + (i % 2) * 50);
+      add(0.25 + (i % 2) * 0.3, makeEnemy(w, w.stage >= 13 && i % 2 ? 'renkon' : 'pepper', W / 2 + off, -30, { vy: 40 }));
+    }
   } else {
     // mix：まん中に固いのを1体、まわりに数体
-    const mid = w.stage >= 4 ? 'shiitake' : w.stage >= 3 ? 'eggplant' : 'pepper';
+    const mid = w.stage >= 11 && rng() < 0.5 ? 'kabocha' : w.stage >= 4 ? 'shiitake' : w.stage >= 3 ? 'eggplant' : 'pepper';
     add(0, makeEnemy(w, mid, W / 2, -30, { vy: 40 }));
     for (let i = 0; i < 4; i++) add(0.4 + i * 0.3, makeEnemy(w, pickType(w), margin + rng() * (W - margin * 2), -30));
   }
@@ -195,9 +265,9 @@ function spawnWave(w) {
 
 // 金ピーマン：めったに来ない。来る前に「違和感」（星が一瞬金色）
 function maybeGold(w) {
-  if (w.goldPlanned || w.wave < GOLD.fromWave || w.wave >= STAGE.waves) return;
-  if (w.rng() >= GOLD.chance) return;
-  w.goldPlanned = true;
+  if (w.goldCount >= w.goldMax || w.omen > 0 || w.wave < GOLD.fromWave || w.wave >= STAGE.waves) return;
+  if (w.rng() >= w.goldChance) return;
+  w.goldCount += 1;
   w.omen = GOLD.omen;
   flash(w, '#ffd400', 0.12);
   const left = w.rng() < 0.5;
@@ -211,11 +281,21 @@ function maybeGold(w) {
   });
 }
 
+// 隕石（「流星群」のステージだけ）：ゆっくり回りながら落ちてくる。群れには数えない
+function spawnMeteor(w) {
+  const hp = Math.round(METEOR.hp * hpScale(w.stage));
+  const x = 40 + w.rng() * (w.W - 80);
+  w.enemies.push({
+    id: w.nextId++, type: 'meteor', meteor: true, x, y: -40, vx: (w.W / 2 - x) * 0.1, vy: 90 + w.rng() * 40,
+    hp, maxHp: hp, r: METEOR.r, boss: false, t: 0, flash: 0, pattern: 'straight', scale: 1.3, shoots: false, wave: -1,
+  });
+}
+
 function spawnBoss(w) {
   const def = bossOf(w.stage);
   const hp = Math.round(STAGE.bossHp * hpScale(w.stage));
   const b = {
-    id: w.nextId++, type: def.type, x: w.W / 2, y: -90, vx: 0, vy: 70, hp, maxHp: hp, r: 52,
+    id: w.nextId++, type: def.type, x: w.W / 2, y: -90, vx: 0, vy: 100, hp, maxHp: hp, r: 52,
     boss: true, def, t: 0, flash: 0, fireT: 1.6, atk: 0, pattern: 'boss', shoots: false,
   };
   w.enemies.push(b);
@@ -283,24 +363,181 @@ function playerFire(w, dt) {
 function enemyShot(w, x, y, angle, speed) {
   w.ebullets.push({ id: w.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r: 6 });
 }
-const ebSpeed = (w) => Math.min(150 + 6 * w.stage, 240);
+const ebSpeed = (w) => Math.min(150 + 6 * w.stage, 240) * (w.mod === 'speed' ? 1.2 : 1);
+
+// ビーム：予告（細い線）→ 発射（極太）。warnOnly は予告の線だけ（体当たりの通り道）
+function addBeam(w, o) {
+  w.beams.push({ id: w.nextId++, t: 0, angVel: 0, warn: BEAM.warn, fire: BEAM.fire, width: BEAM.width, fired: false, ...o });
+}
+// プレイヤーがビームの中にいるか（ビームの根元から先だけ）
+function inBeam(bm, x, y, extra = 0) {
+  const dx = x - bm.ox;
+  const dy = y - bm.oy;
+  const cx = Math.cos(bm.angle);
+  const cy = Math.sin(bm.angle);
+  if (dx * cx + dy * cy < 0) return false;
+  return Math.abs(dx * cy - dy * cx) < bm.width / 2 + extra;
+}
+const ATTACK_NAME = {
+  beam: 'ビーム！', twin: 'トリプルビーム！', sweep: 'なぎはらえー！', spiral: 'うずまけ！',
+  split: 'はじけろ！', charge: '突撃ーっ！', minions: '出てこい、子分！',
+  wall: '弾の壁！すき間をくぐれ', homing: '追いかけ弾！', checker: '交互ビーム！',
+};
 
 function bossAttack(w, b) {
   const p = w.player;
-  const kind = b.def.attacks[b.atk % b.def.attacks.length];
+  const list = b.rage ? b.def.attacks.concat(b.def.rage) : b.def.attacks;
+  const kind = list[b.atk % list.length];
   b.atk += 1;
   const sp = ebSpeed(w);
   const toP = Math.atan2(p.y - b.y, p.x - b.x);
+  const name = (b.def.names && b.def.names[kind]) || ATTACK_NAME[kind];
+  if (name) popText(w, b.x, b.y + 70, name, { color: b.rage ? '#ff5252' : '#ffe14d', size: 18, life: 0.9 });
+  const widthUp = BEAM.width + Math.min(w.stage, 10) * 1.5;
   if (kind === 'aim3') {
-    const n = w.stage >= 6 ? 5 : 3;
+    const n = w.stage >= 6 || b.rage ? 5 : 3;
     for (let i = 0; i < n; i++) enemyShot(w, b.x, b.y + 30, toP + (i - (n - 1) / 2) * 0.22, sp);
   } else if (kind === 'ring') {
     const n = 10 + Math.min(w.stage, 10);
     const rot = w.rng() * Math.PI;
     for (let i = 0; i < n; i++) enemyShot(w, b.x, b.y, rot + (i / n) * Math.PI * 2, sp * 0.8);
+  } else if (kind === 'beam') {
+    // プレイヤーのいるほうへ、予告つきの極太ビーム（ななめは少しまで）
+    const a = Math.max(Math.PI / 2 - 0.5, Math.min(Math.PI / 2 + 0.5, Math.atan2(p.y - (b.y + 40), p.x - b.x)));
+    addBeam(w, { ox: b.x, oy: b.y + 40, angle: a, width: widthUp });
+    b.hold = BEAM.warn + BEAM.fire;
+  } else if (kind === 'twin') {
+    // 画面を5本の道に分けて、3本にビーム。光らない2本の道に逃げる
+    const lanes = 5;
+    const lw = w.W / lanes;
+    const safe1 = Math.floor(w.rng() * lanes);
+    const safe2 = (safe1 + 2 + Math.floor(w.rng() * 2)) % lanes;
+    for (let i = 0; i < lanes; i++) {
+      if (i === safe1 || i === safe2) continue;
+      addBeam(w, { ox: lw * (i + 0.5), oy: 0, angle: Math.PI / 2, width: lw * 0.8, warn: BEAM.warn + 0.2 });
+    }
+    b.hold = BEAM.warn + 0.2 + BEAM.fire;
+  } else if (kind === 'sweep') {
+    // 片がわから まん中まで なぎはらう。反対がわに逃げればよける
+    const side = p.x < w.W / 2 ? -1 : 1; // いる側からはじめる
+    const a0 = Math.PI / 2 - side * 0.75;
+    const a1 = Math.PI / 2 - side * 0.08;
+    const fire = 1.3;
+    addBeam(w, { ox: b.x, oy: b.y + 40, angle: a0, angVel: (a1 - a0) / fire, width: widthUp * 0.8, fire, sweepTo: a1 });
+    b.hold = BEAM.warn + fire;
+  } else if (kind === 'spiral') {
+    w.emitters.push({ boss: b, t: 0, life: 1.8, rate: 0.1, acc: 0, rot: w.rng() * Math.PI * 2, rotStep: 0.32, arms: w.stage >= 8 || b.rage ? 3 : 2, speed: sp * 0.75 });
+    b.hold = 1.8;
+  } else if (kind === 'split') {
+    // 大きい弾が、少しすると はじけて円形に広がる
+    for (const d of [-0.35, 0, 0.35]) {
+      const a = toP + d;
+      w.ebullets.push({ id: w.nextId++, x: b.x, y: b.y + 30, vx: Math.cos(a) * sp * 0.7, vy: Math.sin(a) * sp * 0.7, r: 10, split: 0.85 });
+    }
+  } else if (kind === 'charge') {
+    // 体当たり：プレイヤーの上にねらいをつけて（予告の線）→ 一気に突っこむ → もどる
+    b.charge = { st: 'wind', t: 0, tx: p.x };
+    addBeam(w, { ox: p.x, oy: b.y, angle: Math.PI / 2, width: 96, warnOnly: true, warn: 1.4 });
+    b.hold = 0;
+  } else if (kind === 'bomb') {
+    // ねらった場所（プレイヤーがいた場所）まで飛んで、そこで円形に爆発。着弾地点に印が出る
+    const targets = [[p.x, p.y]];
+    if (b.rage) targets.push([Math.max(30, Math.min(w.W - 30, p.x + (w.rng() < 0.5 ? -110 : 110))), p.y - 30]);
+    for (const [tx, ty] of targets) {
+      const x0 = b.x;
+      const y0 = b.y + 30;
+      const v = sp * 0.85;
+      const a = Math.atan2(ty - y0, tx - x0);
+      const time = Math.hypot(tx - x0, ty - y0) / v;
+      w.ebullets.push({ id: w.nextId++, x: x0, y: y0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 11, split: time, bomb: true });
+      addFx(w, { kind: 'mark', x: tx, y: ty, life: time });
+    }
+  } else if (kind === 'tears') {
+    // 空（画面の上）から、涙の弾がぱらぱらふってくる
+    w.emitters.push({ boss: b, tears: true, t: 0, life: 1.6, rate: b.rage ? 0.07 : 0.11, acc: 0, speed: sp * 0.8 });
+    b.hold = 0.8;
+  } else if (kind === 'wall') {
+    // 弾の壁：横一列の弾が2回おりてくる。1か所だけ すき間があるので、そこをくぐる
+    w.emitters.push({ boss: b, wall: true, t: 0, life: 1.5, rate: 0.75, acc: 0.75, speed: sp * 0.7 });
+    b.hold = 1.2;
+  } else if (kind === 'homing') {
+    // 追いかけ弾：少しのあいだ、プレイヤーのほうへ曲がってくる（そのあとは まっすぐ）
+    const n = b.rage ? 5 : 4;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.7;
+      w.ebullets.push({ id: w.nextId++, x: b.x, y: b.y + 30, vx: Math.cos(a) * sp * 0.6, vy: Math.sin(a) * sp * 0.6, r: 7, homing: 1.3 });
+    }
+  } else if (kind === 'checker') {
+    // 交互ビーム：5本の道のうち、1・3・5本目 → 2・4本目 の順に光る。光り終わった道へ移る
+    const lanes = 5;
+    const lw = w.W / lanes;
+    const first = w.rng() < 0.5 ? 0 : 1;
+    const warn1 = BEAM.warn + 0.2;
+    const warn2 = warn1 + BEAM.fire + 0.45;
+    for (let i = 0; i < lanes; i++) {
+      addBeam(w, { ox: lw * (i + 0.5), oy: 0, angle: Math.PI / 2, width: lw * 0.8, warn: i % 2 === first ? warn1 : warn2 });
+    }
+    b.hold = warn2 + BEAM.fire;
+  } else if (kind === 'minions') {
+    for (let i = 0; i < 3; i++) {
+      const m = makeEnemy(w, pickType(w), b.x + (i - 1) * 50, b.y + 40, { vy: 140 });
+      const ang = Math.atan2(p.y - m.y, p.x - m.x);
+      m.vx = Math.cos(ang) * 60;
+      w.enemies.push(m);
+    }
   } else {
-    for (let i = 0; i < 6; i++) enemyShot(w, b.x + (w.rng() - 0.5) * 90, b.y + 30, Math.PI / 2 + (w.rng() - 0.5) * 0.7, sp * (0.8 + w.rng() * 0.4));
+    const n = w.stage <= 2 ? 4 : 6;
+    for (let i = 0; i < n; i++) enemyShot(w, b.x + (w.rng() - 0.5) * 90, b.y + 30, Math.PI / 2 + (w.rng() - 0.5) * 0.7, sp * (0.8 + w.rng() * 0.4));
   }
+}
+
+// 体当たり攻撃の動き
+function stepCharge(w, e, dt) {
+  const c = e.charge;
+  c.t += dt;
+  if (c.st === 'wind') {
+    e.x += (c.tx - e.x) * Math.min(1, dt * 5);
+    if (c.t > 0.75) {
+      c.st = 'dash';
+      c.t = 0;
+      shake(w, 8);
+      buzz(w, 'beam');
+    }
+  } else if (c.st === 'dash') {
+    e.y += 820 * dt;
+    if (e.y > w.H * 0.72) {
+      c.st = 'back';
+      c.t = 0;
+      shake(w, 12);
+      burst(w, 'spark', e.x, e.y + 40, 16, 1, 30);
+      addFx(w, { kind: 'ring', x: e.x, y: e.y + 40, life: 0.5, maxR: 120, color: '#ffb347' });
+      if (w.stage >= 3 || e.rage) for (let i = 0; i < 8; i++) enemyShot(w, e.x, e.y, Math.PI + (i / 7) * Math.PI, ebSpeed(w) * 0.7);
+    }
+  } else {
+    e.y -= 380 * dt;
+    if (e.y <= 150) {
+      e.y = 150;
+      e.charge = null;
+      syncSway(w, e);
+    }
+  }
+}
+// 左右のゆれを、いまの場所から続ける（ワープしないように）
+function syncSway(w, e) {
+  const k = Math.max(-1, Math.min(1, (e.x - w.W / 2) / (w.W / 2 - 70)));
+  e.mt = Math.asin(k) / 0.7;
+}
+
+// 怒りモード：体力が半分を切ったら
+function enterRage(w, e) {
+  e.rage = true;
+  e.fireT = Math.min(e.fireT, 0.9);
+  slam(w, '怒りモード！', `${e.def.name}「${e.def.rageLine}」`, '#ff3b3b', 1.6);
+  flash(w, '#ff2040', 0.5);
+  shake(w, 12);
+  slowmo(w, 0.3, 0.3);
+  burst(w, 'spark', e.x, e.y, 20, 1, 0);
+  buzz(w, 'rage');
 }
 
 // ---------- やられたとき ----------
@@ -321,26 +558,26 @@ function addScore(w, pts) {
 
 function startRush(w) {
   w.rushLevel = 1;
-  w.rush = RUSH.time;
+  w.rush = w.rushTime;
   w.rushCount += 1;
   w.rushScore = 0;
-  slam(w, '炊きあがりRUSH!!', `${RUSH.time}秒間 点数とコメ${RUSH.scoreMul}倍！ 倒すと延長`, '#ff4fd8', 1.6);
+  slam(w, '炊きあがりRUSH!!', `${w.rushTime}秒間 点数とコメ${RUSH.scoreMul}倍！ 倒すと延長`, '#ff4fd8', 1.6);
   flash(w, 'rainbow', 0.7);
   shake(w, 10);
   slowmo(w, 0.35, 0.25);
   burst(w, 'confetti', w.W / 2, w.H * 0.45, 40, 1.1);
-  buzz(w);
+  buzz(w, 'rush');
 }
 
 function startSuper(w) {
   w.rushLevel = 2;
-  w.rush = Math.max(w.rush, RUSH.time);
+  w.rush = Math.max(w.rush, w.rushTime);
   slam(w, 'SUPER RUSH!!!', `点数${RUSH.superScoreMul}倍・連射アップ`, 'rainbow', 1.6);
   flash(w, 'rainbow', 0.9);
   shake(w, 14);
   slowmo(w, 0.4, 0.2);
   burst(w, 'confetti', w.W / 2, w.H * 0.45, 50, 1.3);
-  buzz(w);
+  buzz(w, 'super');
 }
 
 function endRush(w) {
@@ -362,16 +599,17 @@ function addCombo(w, e) {
   w.comboT = 0;
   w.comboBump = 1;
   w.maxCombo = Math.max(w.maxCombo, w.combo);
-  if (w.rushLevel > 0) w.rush = Math.min(RUSH.maxTime, w.rush + RUSH.extend);
+  if (w.rushLevel > 0) w.rush = Math.min(w.rushMax, w.rush + RUSH.extend);
   const tier = tierOf(w.combo);
   if (COMBO.milestones.includes(w.combo)) {
     popText(w, w.W / 2, w.H * 0.4, `${w.combo} COMBO!`, { color: tier.color, size: 30, life: 1 });
     flash(w, tier.color, 0.15);
     shake(w, 4);
+    buzz(w, 'combo');
   }
-  if (w.rushLevel === 0 && w.combo - w.rushBase >= RUSH.at) startRush(w);
+  if (w.rushLevel === 0 && w.combo - w.rushBase >= w.rushAt) startRush(w);
   else if (w.rushLevel === 1 && w.combo >= RUSH.superAt) startSuper(w);
-  const pts = Math.round((e.gold ? GOLD.score : 10) * w.stage * comboMul(w.combo) * rushMul(w));
+  const pts = Math.round((e.gold ? GOLD.score : 10) * w.stage * comboMul(w.combo) * rushMul(w) * w.scoreMul);
   addScore(w, pts);
   if (w.combo >= 3 || w.rushLevel > 0) addFx(w, { kind: 'num', x: e.x, y: e.y - 14, vy: -50, life: 0.6, text: `+${pts}`, color: tier.color });
 }
@@ -379,7 +617,7 @@ function addCombo(w, e) {
 function killEnemy(w, e) {
   e.dead = true;
   w.kills += 1;
-  const v = coinValue(w.stage) * (w.rushLevel > 0 ? RUSH.coinMul : 1);
+  const v = coinValue(w.stage) * (w.rushLevel > 0 ? RUSH.coinMul : 1) * w.coinMul;
   addCombo(w, e);
   if (e.gold) {
     w.goldKilled = true;
@@ -390,11 +628,18 @@ function killEnemy(w, e) {
     slowmo(w, 0.35, 0.2);
     burst(w, 'confetti', e.x, e.y, 30, 0.9, 50);
     burst(w, 'spark', e.x, e.y, 20, 1, 50);
-    buzz(w);
+    buzz(w, 'gold');
     return;
   }
-  dropCoin(w, e.x, e.y, v);
-  addFx(w, { kind: 'boom', x: e.x, y: e.y, life: 0.4, color: w.rushLevel > 0 ? '#ff7ef0' : null });
+  // 隕石・カボチャは、こわすとコメがはじけ飛ぶ
+  const many = e.meteor ? METEOR.coins : (ENEMY_TYPES[e.type] && ENEMY_TYPES[e.type].coins) || 0;
+  if (many) {
+    for (let i = 0; i < many; i++) dropCoin(w, e.x + (w.rng() - 0.5) * 30, e.y, v, true);
+    addFx(w, { kind: 'ring', x: e.x, y: e.y, life: 0.4, maxR: 70, color: e.meteor ? '#ff9f1c' : '#ffb347' });
+    shake(w, 4);
+    buzz(w, 'tick');
+  } else dropCoin(w, e.x, e.y, v);
+  addFx(w, { kind: 'boom', x: e.x, y: e.y, life: 0.4, color: w.rushLevel > 0 ? '#ff7ef0' : null, big: e.scale > 1.2 });
   burst(w, 'spark', e.x, e.y, w.rushLevel > 0 ? 7 : 4, 0.6, w.rushLevel > 0 ? null : 35);
   if (w.rng() < 0.25) popText(w, e.x, e.y - 10, POPS[Math.floor(w.rng() * POPS.length)], { life: 0.7 });
   const r = w.rng();
@@ -402,38 +647,78 @@ function killEnemy(w, e) {
   else if (r < 0.055 && w.player.hp < w.stats.maxHp) w.items.push({ id: w.nextId++, kind: 'tea', x: e.x, y: e.y, vy: 90 });
 }
 
-// ボスの体力が0になった：静寂 → タメ → 爆発（kokoro の告知の流れ）
+// ボスの体力が0になった：ヒットストップ → 連鎖爆発（タメ）→ 静寂 → 大爆発（kokoro の告知の流れ）
 function startFinish(w, b) {
   b.dying = true;
+  b.charge = null;
   w.phase = 'finish';
   w.phaseT = 0;
-  w.darkTarget = 0.7; // 暗転
-  slowmo(w, FINISH_TIME, 0.15);
-  flash(w, '#ffffff', 0.5);
-  // 敵の弾は全部「点」に変わる
+  w.chainT = 0;
+  w.darkTarget = 0.6; // 暗転
+  slowmo(w, FINISH_TIME + 0.2, 0);
+  flash(w, '#ffffff', 0.8);
+  shake(w, 10);
+  // 敵の弾は全部「点」に変わる。ビームもうずまきも消える
   for (const eb of w.ebullets) {
     addScore(w, 5 * w.stage);
     burst(w, 'spark', eb.x, eb.y, 2, 0.4, 330);
   }
-  if (w.ebullets.length) popText(w, w.W / 2, w.H * 0.55, `弾消し +${5 * w.stage * w.ebullets.length}点`, { color: '#ffb3c7', life: 1.2 });
+  if (w.ebullets.length) popText(w, w.W / 2, w.H * 0.55, `弾消し +${5 * w.stage * w.ebullets.length}点`, { color: '#ffb3c7', life: 1.4, size: 18 });
   w.ebullets = [];
-  buzz(w);
+  w.beams = [];
+  w.emitters = [];
+  popText(w, b.x, b.y + 80, 'ぐ、ぐぉぉ…！', { color: '#fff', size: 18, life: 1.4 });
+  buzz(w, 'finish');
+}
+
+// タメの間（毎コマ）：ボスのまわりで小さい爆発が連鎖して、だんだん激しく → 最後に静寂
+function stepFinish(w, b, rdt) {
+  const t = w.phaseT;
+  w.slowRate = t < HITSTOP ? 0 : 0.12; // 最初は完全に止まる（ヒットストップ）
+  if (t < HITSTOP) return;
+  if (t < CHAIN_END) {
+    const k = (t - HITSTOP) / (CHAIN_END - HITSTOP); // 0 → 1
+    b.flash = Math.floor(t * (12 + 30 * k)) % 2 === 0 ? 0.05 : 0;
+    w.chainT -= rdt;
+    if (w.chainT <= 0) {
+      w.chainT = 0.2 - 0.12 * k; // だんだん間かくが短く
+      const x = b.x + (w.vrng() - 0.5) * 110;
+      const y = b.y + (w.vrng() - 0.5) * 90;
+      addFx(w, { kind: 'boom', x, y, life: 0.45, color: w.vrng() < 0.5 ? '#ffffff' : '#ffb347' });
+      burst(w, 'spark', x, y, 5, 0.7, 30 + w.vrng() * 30);
+      shake(w, 4 + 10 * k);
+      if (w.vrng() < 0.35) flash(w, '#ffffff', 0.12 + 0.2 * k);
+      buzz(w, 'tick');
+    }
+    if (w.vrng() < 0.8) burst(w, 'ember', b.x, b.y, 2, 1, 45);
+    w.darkTarget = 0.6 + 0.2 * k;
+  } else {
+    // 静寂：真っ暗で、ボスだけ白く光る。ゆれも粒も止まる
+    w.darkTarget = 0.93;
+    w.shake = 0;
+    b.flash = 0;
+    b.glow = (t - CHAIN_END) / (FINISH_TIME - CHAIN_END);
+    if (t > FINISH_TIME) explodeBoss(w, b);
+  }
 }
 
 function explodeBoss(w, b) {
   b.dead = true;
   w.kills += 1;
+  w.slow = 0;
   const v = coinValue(w.stage) * (w.rushLevel > 0 ? RUSH.coinMul : 1);
   addScore(w, 300 * w.stage);
-  for (let i = 0; i < 14; i++) dropCoin(w, b.x + (w.rng() - 0.5) * 100, b.y + (w.rng() - 0.5) * 60, v * 2, true);
-  addFx(w, { kind: 'boom', x: b.x, y: b.y, life: 1.2, big: true });
-  addFx(w, { kind: 'boom', x: b.x, y: b.y, life: 0.8, big: true, color: '#ffffff' });
-  burst(w, 'confetti', b.x, b.y, 60, 1.2);
-  burst(w, 'spark', b.x, b.y, 36, 1.4);
-  slam(w, 'ごちそうさま！！', `${b.def.name} 撃破`, '#ffe14d', 1.8);
-  flash(w, '#ffffff', 1);
-  shake(w, 18);
-  buzz(w);
+  for (let i = 0; i < 16; i++) dropCoin(w, b.x + (w.rng() - 0.5) * 100, b.y + (w.rng() - 0.5) * 60, v * 2, true);
+  addFx(w, { kind: 'boom', x: b.x, y: b.y, life: 1.4, big: true });
+  addFx(w, { kind: 'boom', x: b.x, y: b.y, life: 0.9, big: true, color: '#ffffff' });
+  // 衝撃波が3重に広がる
+  for (let i = 0; i < 3; i++) addFx(w, { kind: 'ring', x: b.x, y: b.y, t: -i * 0.15, life: 0.9, maxR: 260 + i * 60, color: ['#ffffff', '#ffe14d', '#ff7ef0'][i] });
+  burst(w, 'confetti', b.x, b.y, 70, 1.3);
+  burst(w, 'spark', b.x, b.y, 50, 1.6);
+  slam(w, 'ごちそうさま！！', `${b.def.name} 撃破！`, '#ffe14d', 2.6);
+  flash(w, 'rainbow', 1);
+  shake(w, 24);
+  buzz(w, 'boss');
   w.darkTarget = 0;
   w.boss = null;
   // 残っているザコもまとめて爆発
@@ -443,6 +728,25 @@ function explodeBoss(w, b) {
     dropCoin(w, e.x, e.y, v);
   }
   startClear(w);
+}
+
+// 大爆発のあと：花火があがって、空からコメがふってくる
+function stepAfter(w, rdt) {
+  w.fireworkT -= rdt;
+  if (w.fireworkT <= 0 && w.phaseT < AFTER_TIME - 0.3) {
+    w.fireworkT = 0.28;
+    const x = w.W * (0.15 + w.vrng() * 0.7);
+    const y = w.H * (0.12 + w.vrng() * 0.3);
+    const hue = w.vrng() * 360;
+    burst(w, 'spark', x, y, 22, 1.1, hue);
+    addFx(w, { kind: 'ring', x, y, life: 0.5, maxR: 90, color: `hsl(${Math.floor(hue)}, 95%, 65%)` });
+    if (w.phaseT < 1) buzz(w, 'tick');
+  }
+  w.rainT -= rdt;
+  if (w.rainT <= 0 && w.phaseT < 1.2) {
+    w.rainT = 0.07;
+    w.coins.push({ id: w.nextId++, x: 20 + w.vrng() * (w.W - 40), y: -10, vx: 0, vy: 220, value: coinValue(w.stage) });
+  }
 }
 
 // クリアの集計（ボーナスはここで全部足す。画面では1行ずつ出てくる）
@@ -485,8 +789,10 @@ function hurtPlayer(w) {
   popText(w, p.x, p.y - 40, 'あちっ！');
   flash(w, '#ff2040', 0.45);
   shake(w, 9);
+  buzz(w, 'hit');
   breakCombo(w, 'hit');
   if (p.hp <= 0) {
+    w.deadFrom = { phase: w.phase, phaseT: w.phaseT };
     w.phase = 'dead';
     w.phaseT = 0;
     if (w.rushLevel > 0) { w.rushLevel = 0; w.rush = 0; }
@@ -495,7 +801,7 @@ function hurtPlayer(w) {
     slowmo(w, 1.2, 0.3);
     w.darkTarget = 0.4;
     shake(w, 14);
-    buzz(w);
+    buzz(w, 'death');
   } else if (p.hp === 1) {
     popText(w, w.W / 2, w.H * 0.5, 'のこりHP 1！', { color: '#ff4d6d', size: 22, life: 1 });
   }
@@ -580,28 +886,55 @@ export function step(w, rdt) {
       if (w.wave < STAGE.waves) spawnWave(w);
       else if (!alive && w.enemies.length === 0) { w.phase = 'warning'; w.phaseT = 0; }
     }
-  } else if (w.phase === 'warning' && w.phaseT > 2.2) {
-    w.phase = 'boss';
-    w.phaseT = 0;
-    spawnBoss(w);
-  } else if (w.phase === 'finish') {
-    // タメ：ボスがふるえて、光が吸いこまれていく
-    const b = w.boss;
-    if (b) {
-      b.flash = Math.floor(w.phaseT * 20) % 2 === 0 ? 0.05 : 0;
-      shake(w, 2 + 8 * (w.phaseT / FINISH_TIME));
-      if (w.vrng() < 0.7) burst(w, 'ember', b.x, b.y, 2, 1, 45);
-      if (w.phaseT > FINISH_TIME) explodeBoss(w, b);
+  } else if (w.phase === 'warning') {
+    // ボス接近：心臓の鼓動のように2回ふるえる
+    if (!w.warnBuzz && w.phaseT > 0.05) { w.warnBuzz = 1; buzz(w, 'warn'); }
+    if (w.warnBuzz === 1 && w.phaseT > 1.2) { w.warnBuzz = 2; buzz(w, 'warn'); }
+    if (w.phaseT > 2.2) {
+      w.phase = 'boss';
+      w.phaseT = 0;
+      spawnBoss(w);
     }
-  } else if (w.phase === 'clear' && (w.phaseT > CLEAR_TIME || w.skip)) {
-    // まだ飛んでいるコメも全部もらう
-    for (const c of w.coins) w.coinsGot += c.value;
-    w.coins = [];
-    w.done = { cleared: true };
-    return;
+  } else if (w.phase === 'finish') {
+    if (w.boss) stepFinish(w, w.boss, rdt);
+  } else if (w.phase === 'clear') {
+    if (w.phaseT < AFTER_TIME) stepAfter(w, rdt);
+    if (w.phaseT > CLEAR_TIME || w.skip) {
+      // まだ飛んでいるコメも全部もらう
+      for (const c of w.coins) w.coinsGot += c.value;
+      w.coins = [];
+      w.done = { cleared: true };
+      return;
+    }
   } else if (w.phase === 'dead' && w.phaseT > DEAD_TIME) {
-    w.done = { cleared: false };
-    return;
+    // 動画でコンティニューできるなら、ボタンを出して待つ（動画は、ボタンが押されたときだけ出る）
+    if (!w.waiting && w.contOffer && !w.continued) w.waiting = true;
+    if (!w.waiting) {
+      w.done = { cleared: false };
+      return;
+    }
+    if (!w.adOpen) w.waitT += rdt;
+    if (w.waitT > CONT_WAIT) {
+      w.done = { cleared: false };
+      return;
+    }
+  }
+
+  // ステージのくせの発表（ステージ11から）
+  if (w.mod && !w.modShown && w.phase === 'waves' && w.phaseT > 0.3) {
+    w.modShown = true;
+    const m = MODS[w.mod];
+    slam(w, `くせ：${m.name}！`, m.text, m.color, 1.8);
+    flash(w, m.color, 0.25);
+    buzz(w, 'warn');
+  }
+  // 流星群：群れのあいだ、ときどき隕石がふってくる
+  if (w.mod === 'meteor' && w.phase === 'waves' && w.wave >= 1 && w.wave < STAGE.waves) {
+    w.meteorT -= dt;
+    if (w.meteorT <= 0) {
+      w.meteorT = METEOR.every * (0.7 + w.rng() * 0.6);
+      spawnMeteor(w);
+    }
   }
 
   // 出番が来た敵を出す
@@ -625,13 +958,26 @@ export function step(w, rdt) {
     e.flash = Math.max(0, e.flash - dt);
     if (e.boss) {
       if (e.dying) continue;
-      if (e.y < 150) e.y += e.vy * dt;
+      if (e.charge) stepCharge(w, e, dt);
+      else if (e.y < 150) e.y += e.vy * dt;
       else {
-        e.x = W / 2 + Math.sin(e.t * 0.7) * (W / 2 - 70);
+        if (!e.ready) {
+          e.ready = true;
+          if (w.stage >= 3) popText(w, e.x, e.y + 70, 'バリア解除！', { color: '#9fd3ff', size: 16, life: 0.8 });
+        }
+        // ビームなどを撃っている間（hold）は、その場で止まる
+        if (e.hold > 0) e.hold -= dt;
+        else {
+          e.mt = (e.mt || 0) + dt;
+          e.x = W / 2 + Math.sin(e.mt * 0.7) * (W / 2 - 70);
+        }
         e.fireT -= dt;
-        if (e.fireT <= 0 && w.phase === 'boss') {
-          e.fireT = Math.max(1.0, 2.1 - w.stage * 0.05);
+        if (e.fireT <= 0 && w.phase === 'boss' && !(e.hold > 0)) {
+          // 最初の2体はやさしく（攻撃の間が長い・怒っても速くなりすぎない）
+          const easy = w.stage <= 2;
+          e.fireT = Math.max(1.0, 2.1 - w.stage * 0.05) * (easy ? 1.25 : 1) * (e.rage ? (easy ? 0.88 : 0.75) : 1);
           bossAttack(w, e);
+          if (e.hold > 0) e.fireT += e.hold * 0.5;
         }
       }
       continue;
@@ -652,8 +998,11 @@ export function step(w, rdt) {
     if (e.shoots && e.y > 20 && e.y < H * 0.6) {
       e.fireT -= dt;
       if (e.fireT <= 0) {
-        e.fireT = 2.4;
-        enemyShot(w, e.x, e.y + 10, Math.atan2(p.y - e.y, p.x - e.x), ebSpeed(w));
+        e.fireT = (e.spread ? 3.4 : 2.4) * (e.scale > 1.2 ? 1.4 : 1); // 大きい敵は、ゆっくり撃つ
+        const a = Math.atan2(p.y - e.y, p.x - e.x);
+        // レンコンは、ねらわずに真下へ3方向（よけやすい）
+        if (e.spread) for (const d of [-0.35, 0, 0.35]) enemyShot(w, e.x, e.y + 10, Math.PI / 2 + d, ebSpeed(w) * 0.75);
+        else enemyShot(w, e.x, e.y + 10, a, ebSpeed(w));
       }
     }
     if (e.y > H + 40 || e.x < -60 || e.x > W + 60) e.gone = true;
@@ -682,6 +1031,13 @@ export function step(w, rdt) {
       if (e.dead || e.gone || e.dying || e.y < -10) continue;
       if (b.hit && b.hit.has(e.id)) continue;
       if (!hitTest(b, e)) continue;
+      // ステージ3からのボスは、登場しきるまでバリア（技を見せる前に倒れてしまわないように）
+      // 最初の2体は技が単調なので、バリアなし（バリアがあると戦いが長くなって、はじめての人が負けやすい）
+      if (e.boss && !e.ready && w.stage >= 3) {
+        b.gone = true;
+        if (w.vrng() < 0.1) burst(w, 'spark', b.x, b.y, 2, 0.4, 200);
+        break;
+      }
       let dmg = b.dmg * (e.boss ? stats.bossMul : stats.mobMul);
       const weak = e.boss && b.attr && b.attr === e.def.weak;
       if (weak) dmg *= 2;
@@ -690,6 +1046,7 @@ export function step(w, rdt) {
       if (e.boss) {
         w.comboT = Math.min(w.comboT, COMBO.window * 0.5); // ボスに当て続けているあいだは、コンボが切れにくい
         if (weak && w.vrng() < 0.08) addFx(w, { kind: 'num', x: b.x, y: b.y, vy: -60, life: 0.5, text: '弱点!', color: '#ffe14d' });
+        if (!e.rage && e.hp > 0 && e.hp < e.maxHp * 0.5) enterRage(w, e);
         if (!w.bossLow && e.hp < e.maxHp * 0.25) {
           w.bossLow = true;
           popText(w, e.x, e.y + 60, 'あと少し！', { color: '#ff4d6d', size: 24, life: 1.2 });
@@ -701,13 +1058,87 @@ export function step(w, rdt) {
     }
   }
 
-  // 敵の弾
+  // 敵の弾（分裂弾は時間がたつと円形にはじける）
+  const born = [];
   for (const b of w.ebullets) {
+    if (b.homing > 0) {
+      // 追いかけ弾：プレイヤーのほうへ少しずつ曲がる
+      b.homing -= dt;
+      const sp = Math.hypot(b.vx, b.vy);
+      let cur = Math.atan2(b.vy, b.vx);
+      let diff = Math.atan2(p.y - b.y, p.x - b.x) - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      cur += Math.max(-2.4 * dt, Math.min(2.4 * dt, diff));
+      b.vx = Math.cos(cur) * sp;
+      b.vy = Math.sin(cur) * sp;
+    }
     b.x += b.vx * dt;
     b.y += b.vy * dt;
+    if (b.split != null) {
+      b.split -= dt;
+      if (b.split <= 0) {
+        b.gone = true;
+        const n = 6 + Math.min(w.stage, 6); // はじけたあとの弾の数
+        const rot = w.rng() * Math.PI;
+        for (let i = 0; i < n; i++) {
+          const a = rot + (i / n) * Math.PI * 2;
+          born.push({ id: w.nextId++, x: b.x, y: b.y, vx: Math.cos(a) * ebSpeed(w) * 0.65, vy: Math.sin(a) * ebSpeed(w) * 0.65, r: 6 });
+        }
+        addFx(w, { kind: 'ring', x: b.x, y: b.y, life: 0.35, maxR: 50, color: '#ff9f1c' });
+        continue;
+      }
+    }
     if (b.y > H + 20 || b.y < -40 || b.x < -20 || b.x > W + 20) b.gone = true;
     else if (hitTest(b, { x: p.x, y: p.y, r: PLAYER_R })) { b.gone = true; hurtPlayer(w); }
   }
+  if (born.length) w.ebullets.push(...born);
+
+  // うずまき弾
+  for (const em of w.emitters) {
+    em.t += dt;
+    em.acc += dt;
+    while (em.acc >= em.rate) {
+      em.acc -= em.rate;
+      if (em.wall) {
+        // 横一列の弾。すき間（90px）を1か所あける
+        const gap = 70 + w.rng() * (W - 140);
+        for (let x = 12; x < W; x += 26) {
+          if (Math.abs(x - gap) < 45) continue;
+          w.ebullets.push({ id: w.nextId++, x, y: em.boss.y + 40, vx: 0, vy: em.speed, r: 6, wall: true });
+        }
+        continue;
+      }
+      if (em.tears) {
+        const a = Math.PI / 2 + (w.rng() - 0.5) * 0.2;
+        w.ebullets.push({ id: w.nextId++, x: 20 + w.rng() * (W - 40), y: -10, vx: Math.cos(a) * em.speed, vy: Math.sin(a) * em.speed, r: 6, tear: true });
+        continue;
+      }
+      for (let k = 0; k < em.arms; k++) enemyShot(w, em.boss.x, em.boss.y + 20, em.rot + (k / em.arms) * Math.PI * 2, em.speed);
+      em.rot += em.rotStep;
+    }
+  }
+  w.emitters = w.emitters.filter((em) => em.t < em.life && !em.boss.dying && !em.boss.dead);
+
+  // ビーム：予告のあと発射。発射中にふれるとダメージ
+  for (const bm of w.beams) {
+    bm.t += dt;
+    if (bm.warnOnly) {
+      if (bm.t > bm.warn) bm.gone = true;
+      continue;
+    }
+    if (bm.t < bm.warn) continue;
+    if (!bm.fired) {
+      bm.fired = true;
+      shake(w, 7);
+      flash(w, '#ff2e63', 0.18);
+      buzz(w, 'beam');
+    }
+    bm.angle += bm.angVel * dt;
+    if (bm.t > bm.warn + bm.fire) bm.gone = true;
+    else if (inBeam(bm, p.x, p.y, PLAYER_R * 0.5)) hurtPlayer(w);
+  }
+  w.beams = w.beams.filter((bm) => !bm.gone);
 
   // 体当たり
   for (const e of w.enemies) {
@@ -719,12 +1150,12 @@ export function step(w, rdt) {
   }
 
   // コメ（コイン）とアイテム：近くに来たら吸いよせる。クリア後は全部吸いよせる
-  const magnet = w.phase === 'clear' && w.phaseT > 0.3 ? 9999 : stats.magnet;
+  const pullAll = w.phase === 'clear' && w.phaseT > 0.3;
   for (const c of w.coins) {
     const dx = p.x - c.x;
     const dy = p.y - c.y;
     const d = Math.hypot(dx, dy);
-    if (d < magnet && w.phase !== 'dead') {
+    if ((d < stats.magnet || (pullAll && c.y > H * 0.3)) && w.phase !== 'dead') {
       c.vx = (dx / d) * 600;
       c.vy = (dy / d) * 600;
     } else {
@@ -764,6 +1195,47 @@ export function step(w, rdt) {
   w.fx = w.fx.filter((f) => f.t < f.life);
 }
 
+// ---------- 動画でコンティニュー ----------
+// 動画を最後まで見たら（アプリが呼ぶ）：HPを全部もどして、やられた場面から再開。1回のプレイで1回まで
+export function revive(w) {
+  if (w.done || w.phase !== 'dead' || w.continued || !w.deadFrom) return false;
+  const p = w.player;
+  w.continued = true;
+  w.waiting = false;
+  w.adOpen = false;
+  w.phase = w.deadFrom.phase;
+  w.phaseT = w.deadFrom.phaseT;
+  p.hp = w.stats.maxHp;
+  p.inv = 3; // 少しのあいだ無敵
+  w.darkTarget = 0;
+  w.slow = 0;
+  // まわりの弾・ビームは消して、ザコは衝撃波でふきとばす（点数・コメはなし）
+  w.ebullets = [];
+  w.beams = [];
+  w.emitters = [];
+  for (const e of w.enemies) {
+    if (e.boss) {
+      e.hold = 0;
+      e.fireT = Math.max(e.fireT, 2);
+      continue;
+    }
+    if (e.gold) continue;
+    e.dead = true;
+    addFx(w, { kind: 'boom', x: e.x, y: e.y, life: 0.4 });
+  }
+  addFx(w, { kind: 'ring', x: p.x, y: p.y, life: 0.7, maxR: Math.max(w.W, w.H), color: '#7dffb3' });
+  burst(w, 'confetti', p.x, p.y, 36, 1.1);
+  slam(w, 'コンティニュー！', 'HP全回復！ 少しのあいだ無敵', '#7dffb3', 1.6);
+  flash(w, '#ffffff', 0.7);
+  shake(w, 10);
+  buzz(w, 'rush');
+  return true;
+}
+// コンティニューしない（「あきらめる」が押された）
+export function giveUp(w) {
+  if (w.phase === 'dead' && !w.done) w.done = { cleared: false };
+}
+
 // 結果をセーブデータに足す（ゲーム終了時に1回だけ呼ぶ）
 export function applyResult(save, { stage, cleared, coinsGot, score }) {
   return {
@@ -786,6 +1258,7 @@ export function resultInfo(r, before, after) {
   ];
   if (r.rushCount) lines.push({ label: '炊きあがりRUSH', value: `${r.rushCount}回` });
   if (r.goldKilled) lines.push({ label: '金ピーマン', value: '撃破！' });
+  if (r.continued) lines.push({ label: 'コンティニュー', value: '1回' });
   lines.push({ label: '拾ったコメ', value: `${picked}` });
   if (r.cleared) lines.push({ label: 'クリアボーナス', value: `+${r.bonus}` });
   if (r.ndBonus) lines.push({ label: 'ノーダメージボーナス', value: `+${r.ndBonus}` });
