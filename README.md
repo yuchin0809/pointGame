@@ -101,7 +101,7 @@ export default function Game({ onFinish }) {
 - [x] 画面（ホーム → ゲーム → 結果）
 - [ ] 部品の安全チェック → `npm install` → 開発用ビルドで動作確認
 - [x] 交換画面（メールで申し込み）
-- [ ] 交換の受付用に、アプリ専用のメールアドレスを作って `src/exchange.js` の `EXCHANGE_EMAIL` に入れる（空のあいだは交換ボタンが押せない）
+- [x] 交換の受付用メールアドレス（pointgame@muse.ai）を `src/exchange.js` に登録
 - [ ] AdMob登録（18歳以上が必要なので親の名前）→ 本物の広告IDに差しかえ
 - [ ] 利用規約（有効期限・交換条件を書く）
 - [ ] 見た目の作り込み
