@@ -1,8 +1,8 @@
 // 実行: node src/game/engine.test.js
 // 自動で遊ぶロボットを動かして、ゲームのバランスと「約束」（onFinish の score）を確かめる
 import assert from 'node:assert/strict';
-import { createWorld, step, applyResult } from './engine.js';
-import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV } from './data.js';
+import { createWorld, step, applyResult, resultInfo } from './engine.js';
+import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO } from './data.js';
 
 const W = 390;
 const H = 640;
@@ -100,6 +100,103 @@ for (const seed of [1, 2, 3]) {
   w.phase = 'boss';
   step(w, 0.0001);
   assert.equal(w.enemies.find((e) => e.id === 999).hp, 1000 - 20 - 10);
+}
+
+// ---------- ここから：コンボ・RUSH・つづけて出撃 ----------
+
+// テスト用：その場で倒れる敵と、それに当たる弾を1組置く
+function killOne(w, x = 60, y = 200) {
+  const id = 5000 + w.nextId;
+  w.enemies.push({ id, type: 'pepper', x, y, vx: 0, vy: 0, hp: 1, maxHp: 1, r: 17, boss: false, t: 0, flash: 0, pattern: 'straight', baseX: x, amp: 0, fireT: 99, shoots: false, wave: w.wave });
+  w.bullets.push({ id: id + 1, x, y, vx: 0, vy: 0, r: 4, dmg: 10, kind: 'rice', attr: null, pierce: false, hit: null });
+  step(w, 0.0001);
+}
+function quietWorld() {
+  const w = createWorld({ width: W, height: H, stage: 1, save: newSave(), seed: 1 });
+  w.phase = 'boss'; // ザコが勝手に出てこないように
+  w.player.x = W - 30; // 自分の弾がテスト用の敵（左はし）に当たらないように、右はしへ
+  w.targetX = W - 30;
+  return w;
+}
+
+// 6. つづけて倒すとコンボ。RUSH.at コンボで炊きあがりRUSH、SUPERにも行ける
+{
+  const w = quietWorld();
+  for (let i = 0; i < RUSH.at - 1; i++) killOne(w);
+  assert.equal(w.combo, RUSH.at - 1);
+  assert.equal(w.rushLevel, 0, 'まだRUSHじゃない');
+  killOne(w);
+  assert.equal(w.rushLevel, 1, `${RUSH.at}コンボでRUSH`);
+  assert.equal(w.rushCount, 1);
+  for (let i = w.combo; i < RUSH.superAt; i++) killOne(w);
+  assert.equal(w.rushLevel, 2, `${RUSH.superAt}コンボでSUPER RUSH`);
+  assert.ok(Number.isInteger(w.score) && w.score > 0, 'コンボ中も score は整数');
+}
+
+// 7. コンボは時間切れと、当たったときに切れる。RUSHは時間で終わる
+{
+  const w = quietWorld();
+  for (let i = 0; i < 5; i++) killOne(w);
+  step(w, COMBO.window + 0.1);
+  assert.equal(w.combo, 0, '時間切れでコンボが切れる');
+  for (let i = 0; i < 5; i++) killOne(w);
+  w.ebullets.push({ id: 1, x: w.player.x, y: w.player.y, vx: 0, vy: 0, r: 6 });
+  step(w, 0.0001);
+  assert.equal(w.combo, 0, '当たるとコンボが切れる');
+  assert.equal(w.hurtCount, 1);
+  for (let i = 0; i < RUSH.at; i++) killOne(w);
+  assert.equal(w.rushLevel, 1);
+  for (let i = 0; i < 60 * 12; i++) { w.comboT = 0; step(w, 1 / 60); }
+  assert.equal(w.rushLevel, 0, 'RUSHは時間で終わる');
+}
+
+// 8. ボスを倒す → タメ（finish）→ 爆発 → クリア集計 → タップでとばせる
+{
+  const w = createWorld({ width: W, height: H, stage: 1, save: newSave(), seed: 1 });
+  w.phase = 'boss';
+  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 1, maxHp: 1000, r: 50, boss: true, def: { weak: 'sour', name: 'テスト大王', attacks: ['aim3'] }, t: 0, flash: 0, fireT: 99, vy: 0 });
+  w.boss = w.enemies[w.enemies.length - 1];
+  w.ebullets.push({ id: 1, x: 300, y: 50, vx: 0, vy: 0, r: 6 });
+  w.bullets.push({ id: 2, x: 100, y: 100, vx: 0, vy: 0, r: 4, dmg: 10, attr: null });
+  step(w, 0.0001);
+  assert.equal(w.phase, 'finish', 'ボスの体力が0になるとタメに入る');
+  assert.equal(w.ebullets.length, 0, '敵の弾は消える');
+  for (let i = 0; i < 90 && w.phase === 'finish'; i++) step(w, 1 / 60);
+  assert.equal(w.phase, 'clear', 'タメのあと爆発してクリア');
+  assert.ok(w.tally.length >= 3, 'クリア集計の行がある');
+  assert.ok(w.ndBonus > 0, '当たっていないのでノーダメージボーナス');
+  const coins = w.coinsGot;
+  w.skip = true;
+  step(w, 1 / 60);
+  assert.deepEqual(w.done, { cleared: true }, 'タップでとばすと終わる');
+  assert.ok(w.coinsGot >= coins, '飛んでいたコメももらえる');
+}
+
+// 9. クリアしたら次は「つづけて出撃」（next）。負けたら格納庫から
+{
+  const before = { ...newSave(), best: 100 };
+  const r = { stage: 1, cleared: true, coinsGot: 120, bonus: 30, ndBonus: 15, score: 2000, kills: 50, maxCombo: 42, rushCount: 1, goldKilled: true };
+  const after = applyResult(before, r);
+  assert.equal(after.next, 2, 'クリアしたら次はステージ2へ');
+  assert.equal(after.maxStage, 2);
+  assert.equal(applyResult(after, { ...r, stage: 2, cleared: false }).next, null, '負けたら格納庫から');
+
+  // info は仕様書3章の形（title・sub・lines[{label, value}]・note）
+  const info = resultInfo(r, before, after);
+  assert.equal(typeof info.title, 'string');
+  assert.equal(typeof info.sub, 'string');
+  assert.ok(info.lines.length > 0 && info.lines.every((l) => typeof l.label === 'string' && typeof l.value === 'string'));
+  assert.ok(info.note.includes('ステージ2'), 'つぎのステージを案内する');
+  assert.ok(info.lines.some((l) => l.value.includes('新記録')), '新記録を出す');
+}
+
+// 10. ふつうに遊んで最後まで行っても、演出の粒が多くなりすぎない（重くならない）
+{
+  const w = createWorld({ width: W, height: H, stage: 2, save: { ...newSave(), maxStage: 2, upg: { pow: 6, rapid: 3, hp: 3 } }, seed: 3 });
+  let most = 0;
+  while (!w.done) { bot(w); step(w, DT); most = Math.max(most, w.fx.length); }
+  assert.ok(most <= 220, `演出の粒は220こまで（${most}）`);
+  console.log(`ステージ2: 最大${w.maxCombo}コンボ / RUSH${w.rushCount}回 / 粒は最大${most}こ`);
 }
 
 console.log('ゲームのテスト：全部OK');
