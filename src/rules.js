@@ -15,7 +15,7 @@ export const RULES = {
 
 export const emptyState = () => ({
   points: 0, lastLogin: null, streak: 0, lastActive: null, videoDay: null, videoCount: 0,
-  uid: null, requests: [],
+  uid: null, requests: [], loginX2Day: null,
 });
 
 export const dayKey = (d = new Date()) =>
@@ -34,10 +34,22 @@ export function login(prev, today) {
   const s = touch(prev, today);
   if (s.lastLogin === today) return { state: s, gained: 0 };
   const streak = s.lastLogin && daysBetween(s.lastLogin, today) === 1 ? s.streak + 1 : 1;
-  const gained = RULES.loginPt + (streak % RULES.streakDays === 0 ? RULES.streakBonusPt : 0);
+  const gained = loginGain(streak);
   return { state: { ...s, lastLogin: today, streak, points: s.points + gained }, gained };
 }
 
+const loginGain = (streak) => RULES.loginPt + (streak % RULES.streakDays === 0 ? RULES.streakBonusPt : 0);
+
+// 動画を見たら、今日のログボをもう1回分（＝2倍）。1日1回だけ
+export const canDoubleLogin = (s, today) => s.lastLogin === today && s.loginX2Day !== today;
+export function doubleLogin(prev, today) {
+  const s = touch(prev, today);
+  if (!canDoubleLogin(s, today)) return { state: s, gained: 0 };
+  const gained = loginGain(s.streak);
+  return { state: { ...s, loginX2Day: today, points: s.points + gained }, gained };
+}
+
+// 結果画面の「動画で2倍」もこれをもう1回呼ぶ（1ゲーム1回はアプリ側で止める）
 export function addGame(prev, today) {
   const s = touch(prev, today);
   return { state: { ...s, points: s.points + RULES.gamePt }, gained: RULES.gamePt };
