@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking, Share, TextInput } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { DelaGothicOne_400Regular } from '@expo-google-fonts/dela-gothic-one';
@@ -7,9 +7,9 @@ import { ZenKakuGothicNew_500Medium, ZenKakuGothicNew_700Bold, ZenKakuGothicNew_
 import mobileAds, { BannerAd, BannerAdSize, useRewardedAd, useInterstitialAd } from 'react-native-google-mobile-ads';
 import Game from './src/game/Game';
 import { AD, REQ, INTERSTITIAL_EVERY } from './src/ads';
-import { RULES, dayKey, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest, doubleLogin, canDoubleLogin } from './src/rules';
-import { EXCHANGE_EMAIL, TRADEMARK, newId, mailUrl } from './src/exchange';
-import { load, save } from './src/store';
+import { RULES, dayKey, videosLeft, canDoubleLogin } from './src/rules';
+import { EXCHANGE_EMAIL, TRADEMARK, mailUrl } from './src/exchange';
+import * as api from './src/api';
 import { scheduleDaily } from './src/notify';
 import { C, T } from './src/theme';
 
@@ -26,48 +26,60 @@ export default function App() {
   const [gained, setGained] = useState(0);
   const [info, setInfo] = useState(null); // ゲームから来た結果の中身（ステージ・たおした数など）
   const [doubled, setDoubled] = useState(false); // この結果で「動画で2倍」を使ったか
+  const [code, setCode] = useState(''); // 機種変更：前のスマホの引き継ぎコード
   const plays = useRef(0);
   const watched = useRef(false);
   const busy = useRef(false);
   const contDone = useRef(null); // コンティニュー動画を見終わったらゲームに知らせる
   const inter = useInterstitialAd(AD.interstitial, REQ);
 
-  const apply = (fn, state = s) => {
-    const r = fn(state, dayKey());
-    setS(r.state);
-    save(r.state);
-    return r.gained;
+  // ポイントを変える処理（api）を呼んで、画面の数字を最新にする。通信できなかったら知らせて null
+  const run = async (promise) => {
+    try {
+      const r = await promise;
+      setS(r.state);
+      return r;
+    } catch {
+      setMsg('通信できなかった。電波のいい所でもう一度ためしてね');
+      return null;
+    }
   };
 
   useEffect(() => {
     mobileAds().initialize();
     scheduleDaily();
-    load().then((st) => {
-      const r = login(st.uid ? st : { ...st, uid: newId() + newId() }, dayKey());
+    api.start().then((r) => {
       setS(r.state);
-      save(r.state);
-      if (r.gained) setMsg(`ログインボーナス +${r.gained}pt`);
+      if (r.offline) setMsg('通信できなかったので、前のポイントを表示してるよ');
+      else if (r.gained) setMsg(`ログインボーナス +${r.gained}pt`);
     });
   }, []);
 
   // 動画広告は4か所。場所ごとに広告の枠を分けて、AdMobでどこが稼いでるか見えるようにする
-  const rewarded = useReward(AD.rewarded, () => {
+  // Googleに「この人(uid)が、どの場所(kind)の動画を見た」と知らせてもらい、サーバーがポイントをつける
+  const uid = s?.uid;
+  const late = (r) => r?.late && setMsg('ポイントは少しあとでふえるよ。あとでアプリを開き直してね');
+  const rewarded = useReward(AD.rewarded, 'video', uid, async () => {
     watched.current = true;
-    const g = apply(addVideo);
-    if (screen === 'result') setGained((x) => x + g);
-    else if (g) setMsg(`動画で +${g}pt ゲット！`);
+    const onResult = screen === 'result';
+    const r = await run(api.reward('video'));
+    if (onResult) setGained((x) => x + (r?.gained ?? 0));
+    else if (r?.gained) setMsg(`動画で +${r.gained}pt ゲット！`);
+    late(r);
   });
-  const double = useReward(AD.double, () => {
+  const double = useReward(AD.double, 'double', uid, async () => {
     watched.current = true;
     setDoubled(true);
-    const g = apply(addGame);
-    setGained((x) => x + g);
+    const r = await run(api.reward('double'));
+    setGained((x) => x + (r?.gained ?? 0));
+    late(r);
   });
-  const loginX2 = useReward(AD.loginX2, () => {
-    const g = apply(doubleLogin);
-    if (g) setMsg(`ログインボーナス2倍！ +${g}pt`);
+  const loginX2 = useReward(AD.loginX2, 'loginX2', uid, async () => {
+    const r = await run(api.reward('loginX2'));
+    if (r?.gained) setMsg(`ログインボーナス2倍！ +${r.gained}pt`);
+    late(r);
   });
-  const cont = useReward(AD.cont, () => {
+  const cont = useReward(AD.cont, 'cont', uid, () => {
     contDone.current?.();
     contDone.current = null;
   });
@@ -81,13 +93,15 @@ export default function App() {
   };
 
   // ゲームの結果画面とアプリの結果画面を1つにまとめるため、ゲームは info（見せたい中身）も渡せる
-  const finishGame = (score, gameInfo) => {
+  const finishGame = async (score, gameInfo) => {
     watched.current = false;
     contDone.current = null;
     setDoubled(false);
     setInfo(gameInfo && Array.isArray(gameInfo.lines) ? gameInfo : null);
-    setGained(apply(addGame));
+    setGained(0);
     setScreen('result');
+    const r = await run(api.game());
+    if (r) setGained(r.gained);
   };
 
   const leaveResult = (next) => {
@@ -103,18 +117,13 @@ export default function App() {
   const exchange = async (y) => {
     if (busy.current) return; // 2回押しで二重に引かないため
     busy.current = true;
-    const r = requestExchange(s, y, newId(), dayKey());
-    if (r.request) {
-      setS(r.state);
-      await save(r.state);
+    const r = await run(api.exchange(y));
+    if (r?.request) {
       try {
         await Linking.openURL(mailUrl(r.request, r.state.uid));
         setMsg(`申し込み番号 ${r.request.id}：メールを送ったら申し込み完了だよ`);
       } catch {
-        const back = cancelRequest(r.state, r.request.id);
-        setS(back);
-        await save(back);
-        setMsg('メールアプリを開けなかったから、ポイントは元にもどしたよ');
+        if (await run(api.cancel(r.request.id))) setMsg('メールアプリを開けなかったから、ポイントは元にもどしたよ');
       }
     }
     busy.current = false;
@@ -124,6 +133,21 @@ export default function App() {
     Alert.alert(`Amazonギフトカード ${y}円分に交換する？`, `${num(y * RULES.ptPerYen)}ptを使うよ。このあとメールアプリが開くので、そのまま送ってね。`, [
       { text: 'やめる', style: 'cancel' },
       { text: '交換する', onPress: () => exchange(y) },
+    ]);
+
+  const confirmRestore = () =>
+    Alert.alert('前のスマホのポイントを引き継ぐ？', 'このスマホの今のポイントは、前のスマホのポイントに置きかわるよ。', [
+      { text: 'やめる', style: 'cancel' },
+      {
+        text: '引き継ぐ',
+        onPress: async () => {
+          const st = await api.restore(code);
+          if (!st) return setMsg('引き継げなかった。コードと通信を確かめてね');
+          setS(st);
+          setCode('');
+          setMsg('引き継いだよ！');
+        },
+      },
     ]);
 
   if (!s || !fontsLoaded) return null;
@@ -308,6 +332,26 @@ export default function App() {
 
                 <Text style={[T.medium, st.note]}>申し込みを確認してから、月に1回まとめてメールで送るよ。{'\n'}ポイントは最後に使った日から{RULES.expireDays}日で消えるよ。</Text>
                 <Text style={[T.medium, st.tm]}>{TRADEMARK}</Text>
+
+                {!!api.SERVER && (
+                  <View style={[st.card, st.transfer]}>
+                    <Text style={[T.display, st.h2]}>機種変更するとき</Text>
+                    <Text style={[T.medium, st.note]}>引き継ぎコードを新しいスマホで入れると、ポイントをそのまま使えるよ。人には絶対に見せないでね（ポイントを取られちゃう）。</Text>
+                    <Btn style={st.x2} onPress={() => Share.share({ message: api.transferCode() })} label="引き継ぎコードを保存する">
+                      <Text style={[T.black, st.x2Text]}>引き継ぎコードを保存する</Text>
+                    </Btn>
+                    <TextInput value={code} onChangeText={setCode} placeholder="前のスマホの引き継ぎコード" autoCapitalize="none" autoCorrect={false} style={[T.medium, st.input]} accessibilityLabel="前のスマホの引き継ぎコード" />
+                    <Btn style={[st.x2, st.ghost]} shadow="transparent" disabled={!code.trim()} onPress={confirmRestore} label="引き継ぐ">
+                      <Text style={[T.black, st.x2Text]}>引き継ぐ</Text>
+                    </Btn>
+                  </View>
+                )}
+                {!!api.SERVER && (
+                  <View style={st.links}>
+                    <Text style={[T.bold, st.historyLink]} accessibilityRole="link" onPress={() => Linking.openURL(`${api.SERVER}/terms`)}>利用規約</Text>
+                    <Text style={[T.bold, st.historyLink]} accessibilityRole="link" onPress={() => Linking.openURL(`${api.SERVER}/privacy`)}>プライバシーポリシー</Text>
+                  </View>
+                )}
               </View>
             </ScrollView>
           )}
@@ -325,14 +369,17 @@ export default function App() {
 }
 
 // 動画広告1つぶん：読み込み → 見終わったら onEarn → 次のを読み込む
-function useReward(unitId, onEarn) {
-  const ad = useRewardedAd(unitId, REQ);
+// uid と kind をGoogleにわたしておくと、見終わったときGoogleからサーバーに「見た」と知らせが届く（SSV）
+function useReward(unitId, kind, uid, onEarn) {
+  const ad = useRewardedAd({
+    adUnitId: uid ? unitId : null, // uid がわかるまでは読み込まない
+    requestOptions: { ...REQ, serverSideVerificationOptions: { userId: uid, customData: kind } },
+  });
   const earn = useRef(onEarn);
   earn.current = onEarn; // いつも最新の画面・ポイントで処理するため
-  useEffect(() => { ad.load(); }, [ad.load]);
-  useEffect(() => { if (ad.isClosed) ad.load(); }, [ad.isClosed]);
-  useEffect(() => { if (ad.isEarnedReward) earn.current(); }, [ad.isEarnedReward]);
-  return ad;
+  useEffect(() => { if (ad.status === 'closed') ad.load(); }, [ad.status]);
+  useEffect(() => { if (ad.earnedReward) earn.current(); }, [ad.earnedReward]);
+  return { ...ad, isLoaded: ad.status === 'loaded' };
 }
 
 // 押すと沈むボタン（太い黒ふち＋ずらした影）
@@ -452,7 +499,7 @@ const st = StyleSheet.create({
   lineTop: { borderTopWidth: 1, borderTopColor: C.line },
   lineText: { fontSize: 14, color: C.ink },
   noteChip: { alignSelf: 'flex-start', backgroundColor: C.ink, color: C.paper, fontSize: 13, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, overflow: 'hidden' },
-  rect: { alignItems: 'center', marginBottom: 6 },
+  rect: { alignItems: 'center', marginBottom: 28 }, // 下のボタンを押すつもりで広告を押さないよう、すき間を広くとる
   videoBig: { height: 64, borderRadius: 18, backgroundColor: C.red, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, ...hard(5) },
   videoBigText: { fontSize: 18, color: C.paper },
   videoBigSub: { fontSize: 13, color: C.paper },
@@ -482,6 +529,9 @@ const st = StyleSheet.create({
   history: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   historyLink: { fontSize: 13, color: C.red, textDecorationLine: 'underline' },
   note: { fontSize: 12, lineHeight: 20, color: C.muted },
+  transfer: { padding: 16, gap: 10, marginTop: 8 },
+  input: { height: 44, borderWidth: 2, borderColor: C.ink, borderRadius: 12, paddingHorizontal: 12, fontSize: 14, color: C.ink, backgroundColor: C.paper },
+  links: { flexDirection: 'row', gap: 18, marginTop: 4 },
   tm: { fontSize: 10, lineHeight: 16, color: '#6B675C' },
 
   banner: { paddingTop: 16, alignItems: 'center' },

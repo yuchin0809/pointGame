@@ -1,0 +1,15 @@
+# Cloudflare Workers の設定（無料プランで動く）
+name = "pointgame-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ADMOB_PUB_ID = "pub-6639952047790382"
+
+# 「npx wrangler d1 create pointgame」で出てきた database_id をここに貼る
+[[d1_databases]]
+binding = "DB"
+database_name = "pointgame"
+database_id = "ここに貼る"
+
+# 管理画面のパスワードは、ここに書かずに「npx wrangler secret put ADMIN_KEY」で入れる

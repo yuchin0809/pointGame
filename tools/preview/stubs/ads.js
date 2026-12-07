@@ -15,12 +15,14 @@ export function BannerAd({ size }) {
   );
 }
 
+// 古い書き方（全画面広告）と新しい書き方（動画：status / earnedReward）の両方に答える
 function useFullScreen(reward) {
-  const [st, set] = useState({ isLoaded: false, isClosed: false, isEarnedReward: false });
-  const load = useCallback(() => set({ isLoaded: true, isClosed: false, isEarnedReward: false }), []);
+  const fresh = { isLoaded: true, isClosed: false, isEarnedReward: false, status: 'loaded', earnedReward: false };
+  const [st, set] = useState(fresh);
+  const load = useCallback(() => set(fresh), []);
   const show = useCallback(() => {
-    set((s) => ({ ...s, isLoaded: false, isEarnedReward: reward }));
-    setTimeout(() => set((s) => ({ ...s, isClosed: true })), 300);
+    set((s) => ({ ...s, isLoaded: false, status: 'showing', isEarnedReward: reward, earnedReward: reward }));
+    setTimeout(() => set((s) => ({ ...s, isClosed: true, status: 'closed' })), 300);
   }, []);
   return { ...st, load, show };
 }

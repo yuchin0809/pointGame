@@ -18,7 +18,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo run:ios",
-    "test": "node src/rules.test.js"
+    "test": "node src/rules.test.js && node server/test.js"
   },
   "private": true
 }

@@ -5,6 +5,8 @@ export const RULES = {
   streakDays: 7, // 7日連続ごとにボーナス
   streakBonusPt: 100,
   gamePt: 10,
+  gamePerDay: 200, // ゲームのポイントは1日200回まで（自動で連打するズル対策）
+  gameMinSec: 15, // 前のゲームから15秒たってないとポイントなし（同上）
   videoPt: 50,
   videoPerDay: 30, // 動画は1日30本まで（2026-12-07に10本から変更）
   minExchangePt: 50000, // 500円分から交換
@@ -16,6 +18,7 @@ export const RULES = {
 export const emptyState = () => ({
   points: 0, lastLogin: null, streak: 0, lastActive: null, videoDay: null, videoCount: 0,
   uid: null, requests: [], loginX2Day: null,
+  gameDay: null, gameCount: 0, lastGameAt: 0, gameSeq: 0, doubledSeq: 0,
 });
 
 export const dayKey = (d = new Date()) =>
@@ -29,7 +32,7 @@ function touch(s, today) {
   return { ...s, points: expired ? 0 : s.points, lastActive: today };
 }
 
-// shortcut: 端末の日付を信じている（日付をずらすとログボを多くもらえる）。1日0.1円分（10pt）で交換は手作業承認なので今は許容、サーバーを入れたらサーバーの日付にする
+// サーバーありのときは、サーバーが日本時間の日付で呼ぶ（端末の日付をずらすズルが効かない）
 export function login(prev, today) {
   const s = touch(prev, today);
   if (s.lastLogin === today) return { state: s, gained: 0 };
@@ -49,10 +52,21 @@ export function doubleLogin(prev, today) {
   return { state: { ...s, loginX2Day: today, points: s.points + gained }, gained };
 }
 
-// 結果画面の「動画で2倍」もこれをもう1回呼ぶ（1ゲーム1回はアプリ側で止める）
-export function addGame(prev, today) {
+export function addGame(prev, today, now = Date.now()) {
   const s = touch(prev, today);
-  return { state: { ...s, points: s.points + RULES.gamePt }, gained: RULES.gamePt };
+  const count = s.gameDay === today ? s.gameCount : 0;
+  if (count >= RULES.gamePerDay || now - s.lastGameAt < RULES.gameMinSec * 1000) return { state: { ...s, lastGameAt: now }, gained: 0 };
+  return {
+    state: { ...s, points: s.points + RULES.gamePt, gameDay: today, gameCount: count + 1, lastGameAt: now, gameSeq: s.gameSeq + 1 },
+    gained: RULES.gamePt,
+  };
+}
+
+// 結果画面の「動画で2倍」：ポイントがもらえたゲーム1回につき1回だけ、もう1回分
+export function doubleGame(prev, today) {
+  const s = touch(prev, today);
+  if (s.gameSeq <= s.doubledSeq) return { state: s, gained: 0 };
+  return { state: { ...s, points: s.points + RULES.gamePt, doubledSeq: s.gameSeq }, gained: RULES.gamePt };
 }
 
 export const videosLeft = (s, today) => RULES.videoPerDay - (s.videoDay === today ? s.videoCount : 0);

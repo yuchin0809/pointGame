@@ -1,6 +1,6 @@
 // 実行: node src/rules.test.js
 import assert from 'node:assert/strict';
-import { RULES, emptyState, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest, doubleLogin, canDoubleLogin } from './rules.js';
+import { RULES, emptyState, login, addGame, addVideo, videosLeft, requestExchange, cancelRequest, doubleLogin, canDoubleLogin, doubleGame } from './rules.js';
 import { mailUrl, newId } from './exchange.js';
 
 // ログボ：同じ日は1回だけ
@@ -40,6 +40,22 @@ assert.equal(videosLeft(s, '2026-12-02'), RULES.videoPerDay);
 s = { ...emptyState(), points: 999, lastActive: '2026-01-01' };
 assert.equal(addGame(s, '2026-06-30').state.points, 999 + RULES.gamePt); // 180日目はセーフ
 assert.equal(addGame(s, '2026-07-01').state.points, RULES.gamePt);
+
+// ゲーム：15秒あけないとポイントなし、1日の上限まで
+const T0 = 1_000_000_000;
+s = addGame(emptyState(), '2026-12-01', T0).state;
+assert.equal(addGame(s, '2026-12-01', T0 + 5000).gained, 0);
+assert.equal(addGame(s, '2026-12-01', T0 + RULES.gameMinSec * 1000).gained, RULES.gamePt);
+s = { ...emptyState(), gameDay: '2026-12-01', gameCount: RULES.gamePerDay };
+assert.equal(addGame(s, '2026-12-01', T0).gained, 0);
+assert.equal(addGame(s, '2026-12-02', T0).gained, RULES.gamePt); // 次の日はまたOK
+
+// 結果の2倍：ポイントがもらえたゲーム1回につき1回だけ
+s = addGame(emptyState(), '2026-12-01', T0).state;
+let g2 = doubleGame(s, '2026-12-01');
+assert.equal(g2.gained, RULES.gamePt);
+assert.equal(doubleGame(g2.state, '2026-12-01').gained, 0);
+assert.equal(doubleGame(emptyState(), '2026-12-01').gained, 0);
 
 // 交換：足りないとダメ、足りれば引いて履歴に残す、取り消すと元どおり
 s = { ...emptyState(), points: 60000 };
