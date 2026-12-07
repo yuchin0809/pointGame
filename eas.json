@@ -18,7 +18,10 @@
   "submit": {
     "production": {
       "ios": {
-        "ascAppId": "6844015125"
+        "ascAppId": "6844015125",
+        "ascApiKeyPath": "./credentials/AuthKey_3G2YA4UYTN.p8",
+        "ascApiKeyIssuerId": "4f4ca18f-e1bf-4ce3-b378-9952df14e996",
+        "ascApiKeyId": "3G2YA4UYTN"
       }
     },
     "testflight": {
