@@ -2,10 +2,10 @@
 // 演出（光・ゆれ・紙ふぶき・大きい文字・RUSHの背景）は、engine が world に書いたものをここで描くだけ
 import { useEffect, useReducer, useRef } from 'react';
 import { View, Text, Pressable, PanResponder, StyleSheet } from 'react-native';
-import { createWorld, step, revive, giveUp, AFTER, CONT_WAIT } from './engine.js';
+import { createWorld, step, revive, giveUp, orbPositions, AFTER, CONT_WAIT } from './engine.js';
 import { vibrate } from './haptics.js';
-import { STAGE, RUSH, MODS, bossOf, tierOf, comboMul } from './data.js';
-import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip } from './sprites.js';
+import { STAGE, RUSH, MODS, TRAITS, bossOf, tierOf, comboMul } from './data.js';
+import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip, Drone } from './sprites.js';
 
 // 背景の星（毎回同じ並び）
 const STARS = Array.from({ length: 36 }, (_, i) => ({
@@ -94,8 +94,11 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
   const sx = Math.sin(rt * 83) * w.shake;
   const sy = Math.cos(rt * 71) * w.shake;
   const tier = tierOf(w.combo);
-  const topLine = w.boss ? 64 : 30;
+  const topLine = w.boss ? (w.boss.traits && w.boss.traits.length ? 82 : 64) : 30;
   const mod = w.mod && MODS[w.mod];
+  const modName = w.mods.map((k) => MODS[k].name).join('＋');
+  const night = w.mods.includes('night');
+  const al = w.ally;
 
   // 「動画でコンティニュー」ボタン：押したときだけ動画を出す（負けた瞬間に勝手には流さない）
   const watchAd = () => {
@@ -118,7 +121,7 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
           cy={mood === 'clear' ? height * 0.3 : height * 0.42}
           size={Math.max(width, height) * 1.7}
           t={rt}
-          count={mood === 'clear' ? 10 : 9}
+          count={8}
           color={mood === 'clear' ? '#ffe14d' : '#ffffff'}
           rainbow={mood === 'super' || (mood === 'clear' && w.phaseT < AFTER)}
           opacity={mood === 'clear' ? (w.phaseT < AFTER ? 0.3 : 0.16) : 0.08 + 0.14 * strobe}
@@ -151,8 +154,13 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
 
         {w.enemies.map((e) => {
           const tremble = e.dying ? Math.sin(rt * 140) * 5 : 0;
+          // 見えにくさ：消えているモヤシ・分身・暗闇（自分から遠い敵は暗い）
+          let op = e.hidden ? 0.18 : e.decoy ? 0.7 : 1;
+          if (night && !e.boss) op *= clamp01(1.15 - Math.hypot(e.x - p.x, e.y - p.y) / 260);
           return (
-            <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20 }]}>
+            <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20, opacity: Math.max(0.06, op) }]}>
+              {e.elite && <View style={[st.eliteAura, { opacity: 0.5 + 0.3 * Math.sin(rt * 9), transform: [{ scale: (e.scale || 1) * (1 + 0.1 * Math.sin(rt * 9)) }] }]} />}
+              {e.boss && e.shield && <View style={[st.barrier, { borderColor: '#ffffff', opacity: 0.6 + 0.3 * Math.sin(rt * 20) }]} />}
               {e.boss && e.def.aura && !e.dying && (
                 <View style={[st.loopAura, { borderColor: paint(e.def.aura, rt), backgroundColor: paint(e.def.aura, rt, 90), opacity: 0.25 + 0.2 * Math.sin(rt * 6), transform: [{ scale: 1.05 + 0.12 * Math.sin(rt * 6) }] }]} />
               )}
@@ -189,12 +197,39 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
               b.tear && { backgroundColor: '#7fd3ff', borderColor: '#e6f7ff', borderTopLeftRadius: 2 },
               b.homing != null && { backgroundColor: '#b44dff', borderColor: b.homing > 0 ? '#ffffff' : '#e3c4ff' },
               b.wall && { backgroundColor: '#ffe14d', borderColor: '#ff6b00' },
+              b.big && { backgroundColor: '#8e24aa', borderColor: '#f3c4ff', borderWidth: 4 },
+              b.acc && { backgroundColor: '#00bcd4', borderColor: '#e0fbff' },
+              b.petal && { backgroundColor: '#ff7ef0', borderColor: '#fff', borderTopRightRadius: 1 },
+              b.bouncy && { backgroundColor: '#7dff7a', borderColor: '#1b5e20' },
+              b.mine && { backgroundColor: '#37474f', borderColor: Math.floor(rt * 8) % 2 ? '#ff3b30' : '#ffe14d', borderWidth: 3 },
+              b.boom && { backgroundColor: '#ff9f1c', borderColor: '#5d4037', borderRadius: 3, transform: [{ rotate: `${rt * 12}rad` }] },
+              b.wob && { backgroundColor: '#4dc3ff', borderColor: '#e6f7ff' },
+              b.orbit && { backgroundColor: '#ffd1dc', borderColor: '#ff2e63' },
             ]}
           />
         ))}
 
         {w.phase !== 'dead' || w.phaseT < 0.2 ? (
           <>
+            {/* 味方スキル：湯気フィールド・炊きあげレーザー・おこげバリア・回転おにぎり・ふりかけドローン */}
+            {al.steam && (
+              <View style={[st.abs, st.steam, { left: p.x - (70 + 12 * al.steam), top: p.y - (70 + 12 * al.steam), width: (70 + 12 * al.steam) * 2, height: (70 + 12 * al.steam) * 2, borderRadius: 70 + 12 * al.steam }]} />
+            )}
+            {w.laser > 0 && (
+              <>
+                <View style={[st.abs, { left: p.x - (26 + 4 * al.laser), top: 0, width: (26 + 4 * al.laser) * 2, height: p.y - 20, backgroundColor: '#ffe14d', opacity: 0.35 }]} />
+                <View style={[st.abs, { left: p.x - (13 + 2 * al.laser), top: 0, width: (13 + 2 * al.laser) * 2, height: p.y - 20, backgroundColor: '#fffbe6', opacity: 0.9 * clamp01(w.laser * 4) }]} />
+              </>
+            )}
+            {w.guardOn && <View style={[st.abs, st.guardBubble, { left: p.x - 32, top: p.y - 34, opacity: 0.5 + 0.2 * Math.sin(rt * 6) }]} />}
+            {orbPositions(w).map((o, i) => (
+              <View key={'orb' + i} style={[st.abs, { left: o.x - 10, top: o.y - 11, transform: [{ scale: 0.75 }, { rotate: `${rt * 4}rad` }] }]}>
+                <Onigiri id="ume" />
+              </View>
+            ))}
+            {al.drone && (
+              <View style={[st.abs, { left: w.drone.x - 12, top: w.drone.y - 13 }]}><Drone t={rt} /></View>
+            )}
             {w.rushLevel > 0 && (
               <View
                 style={[
@@ -234,7 +269,7 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
         <Text style={st.hudText}>米 {w.coinsGot}</Text>
         <Text style={st.hudText}>{w.score}点</Text>
       </View>
-      {mod && !w.boss && <Text style={[st.modChip, { top: 28, color: mod.color, borderColor: mod.color }]}>くせ：{mod.name}</Text>}
+      {mod && !w.boss && <Text style={[st.modChip, { top: 28, color: mod.color, borderColor: mod.color }]}>くせ：{modName}</Text>}
       {p.power > 0 && <Text style={[st.power, { top: topLine + (mod && !w.boss ? 22 : 0) }]}>ふりかけ {Math.ceil(p.power)}秒</Text>}
 
       {/* 炊きあがりRUSH の残り時間 */}
@@ -269,6 +304,13 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
             <Text style={st.weakLabel}>弱点</Text>
             <AttrChip attr={bdef.weak} small />
           </View>
+          {w.boss.traits && w.boss.traits.length > 0 && (
+            <View style={st.traitRow}>
+              {w.boss.traits.map((t) => (
+                <Text key={t} style={[st.trait, { borderColor: TRAITS[t].color, color: TRAITS[t].color }]}>{TRAITS[t].name}</Text>
+              ))}
+            </View>
+          )}
           <View style={st.barBg}>
             <View
               style={[
@@ -330,11 +372,14 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
 }
 
 // 中心から回る光線（kokoro の RaysView を、四角と三角だけでまねしたもの）
+// ※ うすさ（opacity）は外側のわくにかけず、1本ずつの色に入れる。わくにかけると、iPhone では
+//   画面より大きい絵をいったん別に描いてから重ねるので、とても重くなる（ボス撃破の画面のカクつきの原因）
 function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
   const half = ((360 / count) * 0.45) / 2;
   const bw = (size / 2) * Math.tan((half * Math.PI) / 180);
+  const a = Math.round(clamp01(opacity) * 100) / 100;
   return (
-    <View pointerEvents="none" style={[st.abs, { left: cx - size / 2, top: cy - size / 2, width: size, height: size, opacity, transform: [{ rotate: `${(t * 25) % 360}deg` }] }]}>
+    <View pointerEvents="none" style={[st.abs, { left: cx - size / 2, top: cy - size / 2, width: size, height: size, transform: [{ rotate: `${(t * 25) % 360}deg` }] }]}>
       {Array.from({ length: count }, (_, i) => (
         <View key={i} style={[st.fill, { transform: [{ rotate: `${(i * 360) / count}deg` }] }]}>
           <View
@@ -342,13 +387,18 @@ function Rays({ cx, cy, size, t, count, color, rainbow: rb, opacity }) {
               position: 'absolute', left: size / 2 - bw, top: 0, width: 0, height: 0,
               borderLeftWidth: bw, borderRightWidth: bw, borderTopWidth: size / 2,
               borderLeftColor: 'transparent', borderRightColor: 'transparent',
-              borderTopColor: rb ? rainbow(t, (i * 360) / count) : color,
+              borderTopColor: rb ? `hsla(${Math.floor((t * 240 + (i * 360) / count) % 360)}, 95%, 62%, ${a})` : withAlpha(color, a),
             }}
           />
         </View>
       ))}
     </View>
   );
+}
+// '#ffe14d' → 'rgba(255,225,77,0.3)'
+function withAlpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
 // RUSHまであと何コンボか。近づくと赤く点滅して「あと○!」（kokoro の「あと1連でSUPER!」）
@@ -412,7 +462,7 @@ function Fx({ f, rt }) {
   }
   if (f.kind === 'ring') {
     const k = f.t / f.life;
-    const r = f.maxR * (1 - Math.pow(1 - k, 3));
+    const r = f.shrink ? f.maxR * (1 - k) : f.maxR * (1 - Math.pow(1 - k, 3));
     return <View style={[st.abs, { left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, borderWidth: 6 * (1 - k) + 1, borderColor: f.color, opacity: 1 - k }]} />;
   }
   if (f.kind === 'boom') {
@@ -566,6 +616,11 @@ const st = StyleSheet.create({
   hintSub: { color: '#ddd', fontSize: 14, marginTop: 4 },
   clear: { color: '#ffe14d', fontSize: 26, fontWeight: '900', textShadowColor: '#ff6b00', textShadowRadius: 6 },
   dead: { color: '#9fd3ff', fontSize: 24, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
+  eliteAura: { position: 'absolute', left: -6, top: -6, width: 52, height: 52, borderRadius: 26, borderWidth: 3, borderColor: '#c77dff', backgroundColor: '#c77dff33' },
+  steam: { borderWidth: 2, borderColor: '#ffffff33', backgroundColor: '#ffffff0d' },
+  guardBubble: { width: 64, height: 64, borderRadius: 32, borderWidth: 3, borderColor: '#ffb347', backgroundColor: '#ffb34722' },
+  traitRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginTop: 3 },
+  trait: { fontSize: 9, fontWeight: '900', borderWidth: 1, borderRadius: 4, paddingHorizontal: 3, backgroundColor: '#00000088', overflow: 'hidden' },
   loopAura: { position: 'absolute', left: -46, top: -46, width: 132, height: 132, borderRadius: 66, borderWidth: 5 },
   modChip: { position: 'absolute', left: 10, fontSize: 12, fontWeight: '900', borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, overflow: 'hidden', backgroundColor: '#00000066' },
   // コンティニューの画面。下には広告バナーが出るので、ボタンは画面のまん中に置く

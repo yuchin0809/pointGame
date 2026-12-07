@@ -1,8 +1,8 @@
-// 格納庫（出撃前の画面）：ステージえらび・隊員の編成・強化
+// 格納庫（出撃前の画面）：ステージえらび・隊員の編成・強化・味方スキル
 // ※ 画面の下には広告バナーが出るので、大事なボタン（出撃）は上のほうに置いている
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { CREW, CREW_BY_ID, UPGRADES, SKILL_TEXT, CREW_MAX_LV, crewLvCost, bossOf } from './data.js';
+import { CREW, CREW_BY_ID, UPGRADES, SKILL_TEXT, CREW_MAX_LV, crewLvCost, bossOf, ALLY, allyCost } from './data.js';
 import { Cooker, Onigiri, Veggie, AttrChip, StageTags } from './sprites.js';
 
 export default function Hangar({ save, stage, setStage, onChange, onStart }) {
@@ -66,7 +66,7 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
             <Text style={h.small}>「{boss.line}」</Text>
           </View>
         </View>
-        <StageTags stage={stage} />
+        <StageTags stage={stage} save={save} />
       </View>
 
       <Pressable style={({ pressed }) => [h.go, pressed && { transform: [{ scale: 0.97 }] }]} onPress={onStart}>
@@ -151,9 +151,37 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
         })}
       </View>
 
+      {/* 味方スキル（ステージを進めると、買えるものがふえる） */}
+      <Text style={h.section}>味方スキル</Text>
+      <View style={h.card}>
+        <Text style={h.small}>コメで買うと、次の出撃から使える。ステージを進めると、買えるスキルがふえるよ</Text>
+        {ALLY.filter((a, i) => a.unlock <= save.maxStage || i === ALLY.findIndex((b) => b.unlock > save.maxStage)).map((a) => {
+          const lv = (save.skills && save.skills[a.id]) || 0;
+          const open = a.unlock <= save.maxStage;
+          const cost = allyCost(a, lv);
+          return (
+            <View key={a.id} style={[h.upRow, !open && h.locked]}>
+              <View style={{ flex: 1 }}>
+                <Text style={h.crewName}>
+                  {a.name}{lv ? ` Lv${lv}/${a.cost.length}` : ''}{cost == null ? '（MAX）' : ''}
+                  {open && !lv && <Text style={h.newTag}>  NEW</Text>}
+                </Text>
+                <Text style={h.tiny}>{a.text}</Text>
+              </View>
+              {!open ? (
+                <Text style={h.small}>ステージ{a.unlock}で{'\n'}買えるようになる</Text>
+              ) : cost != null && (
+                <Btn label={`${lv ? 'Lv↑' : '買う'} ${cost}コメ`} disabled={save.coins < cost}
+                  onPress={() => pay(cost, (s) => { s.skills = { ...s.skills, [a.id]: lv + 1 }; })} />
+              )}
+            </View>
+          );
+        })}
+      </View>
+
       <View style={h.card}>
         <Text style={h.head}>遊び方</Text>
-        <Text style={h.small}>・画面を押したまま左右にスライドして動く。弾は自動で出る{'\n'}・野菜星人の弾と体当たりに注意。HPが0になると保温モード（ゲームオーバー）{'\n'}・倒すと「コメ」が落ちる。近くを通ると拾える{'\n'}・「ふ」はふりかけ（しばらく弾がふえる）、「茶」はHP回復{'\n'}・10の群れをこえるとボス。倒すと次のステージへ</Text>
+        <Text style={h.small}>・画面を押したまま左右にスライドして動く。弾は自動で出る{'\n'}・野菜星人の弾と体当たりに注意。HPが0になると保温モード（ゲームオーバー）{'\n'}・倒すと「コメ」が落ちる。近くを通ると拾える{'\n'}・「ふ」はふりかけ（しばらく弾がふえる）、「茶」はHP回復{'\n'}・10の群れをこえるとボス。倒すと次のステージへ{'\n'}・ステージを進めると、格納庫で「味方スキル」がコメで買えるようになる</Text>
       </View>
     </ScrollView>
   );
@@ -200,6 +228,7 @@ const h = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   crew: { width: '48%', flexGrow: 1, backgroundColor: '#ffffff12', borderRadius: 12, padding: 10, gap: 6 },
   locked: { opacity: 0.75 },
+  newTag: { color: '#7dffb3', fontSize: 11, fontWeight: '900' },
   crewName: { color: '#fff', fontWeight: '900', fontSize: 14 },
   tiny: { color: '#ddd', fontSize: 11 },
   small: { color: '#ddd', fontSize: 12 },
