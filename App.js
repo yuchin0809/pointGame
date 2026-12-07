@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
+import { DelaGothicOne_400Regular } from '@expo-google-fonts/dela-gothic-one';
+import { ZenKakuGothicNew_500Medium, ZenKakuGothicNew_700Bold, ZenKakuGothicNew_900Black } from '@expo-google-fonts/zen-kaku-gothic-new';
 import mobileAds, { BannerAd, BannerAdSize, useRewardedAd, useInterstitialAd } from 'react-native-google-mobile-ads';
 import Game from './src/game/Game';
 import { AD, REQ, INTERSTITIAL_EVERY } from './src/ads';
@@ -8,8 +11,15 @@ import { RULES, dayKey, login, addGame, addVideo, videosLeft, requestExchange, c
 import { EXCHANGE_EMAIL, TRADEMARK, newId, mailUrl } from './src/exchange';
 import { load, save } from './src/store';
 import { scheduleDaily } from './src/notify';
+import { C, T } from './src/theme';
+
+const num = (x) => x.toLocaleString();
+const yen = (pt) => num(Math.floor(pt / RULES.ptPerYen)); // 円は切り捨て（624.1円分 → 624円分）
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    DelaGothicOne_400Regular, ZenKakuGothicNew_500Medium, ZenKakuGothicNew_700Bold, ZenKakuGothicNew_900Black,
+  });
   const [s, setS] = useState(null);
   const [screen, setScreen] = useState('home'); // home | game | result | exchange
   const [msg, setMsg] = useState('');
@@ -35,7 +45,7 @@ export default function App() {
       const r = login(st.uid ? st : { ...st, uid: newId() + newId() }, dayKey());
       setS(r.state);
       save(r.state);
-      if (r.gained) setMsg(`ログインボーナス +${r.gained}pt（${r.state.streak}日連続）`);
+      if (r.gained) setMsg(`ログインボーナス +${r.gained}pt`);
     });
   }, []);
 
@@ -49,8 +59,14 @@ export default function App() {
     if (!rewarded.isEarnedReward || !s) return;
     watched.current = true;
     const g = apply(addVideo);
-    setGained((x) => x + g);
+    if (screen === 'result') setGained((x) => x + g);
+    else if (g) setMsg(`動画で +${g}pt ゲット！`);
   }, [rewarded.isEarnedReward]);
+
+  const go = (next) => {
+    setMsg('');
+    setScreen(next);
+  };
 
   // ゲームの結果画面とアプリの結果画面を1つにまとめるため、ゲームは info（見せたい中身）も渡せる
   const finishGame = (score, gameInfo) => {
@@ -64,17 +80,16 @@ export default function App() {
     plays.current += 1;
     // 動画を見た直後には全画面広告を出さない
     if (plays.current % INTERSTITIAL_EVERY === 0 && !watched.current && inter.isLoaded) inter.show();
-    setMsg('');
-    setScreen(next);
+    go(next);
   };
 
   const openMail = (r) => Linking.openURL(mailUrl(r, s.uid)).catch(() => setMsg('メールアプリを開けなかった'));
 
   // ポイントを先に引いて保存 → メールを開く。開けなかったときだけ元にもどす
-  const exchange = async (yen) => {
+  const exchange = async (y) => {
     if (busy.current) return; // 2回押しで二重に引かないため
     busy.current = true;
-    const r = requestExchange(s, yen, newId(), dayKey());
+    const r = requestExchange(s, y, newId(), dayKey());
     if (r.request) {
       setS(r.state);
       await save(r.state);
@@ -91,125 +106,340 @@ export default function App() {
     busy.current = false;
   };
 
-  const confirmExchange = (yen) =>
-    Alert.alert(`Amazonギフトカード ${yen}円分に交換する？`, `${yen * RULES.ptPerYen}ptを使うよ。このあとメールアプリが開くので、そのまま送ってね。`, [
+  const confirmExchange = (y) =>
+    Alert.alert(`Amazonギフトカード ${y}円分に交換する？`, `${num(y * RULES.ptPerYen)}ptを使うよ。このあとメールアプリが開くので、そのまま送ってね。`, [
       { text: 'やめる', style: 'cancel' },
-      { text: '交換する', onPress: () => exchange(yen) },
+      { text: '交換する', onPress: () => exchange(y) },
     ]);
 
-  if (!s) return null;
+  if (!s || !fontsLoaded) return null;
   const left = videosLeft(s, dayKey());
+  const canVideo = rewarded.isLoaded && left > 0;
+  const toGo = RULES.minExchangePt - s.points;
+  const ground = screen === 'game' ? C.game : screen === 'exchange' ? C.cream : C.yellow;
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.root}>
-        <View style={styles.main}>
+      <SafeAreaView style={[st.root, { backgroundColor: ground }]}>
+        <View style={st.main}>
           {screen === 'home' && (
-            <View style={styles.center}>
-              <Text style={styles.label}>いまのポイント</Text>
-              <Text style={styles.points}>{s.points}pt</Text>
-              <Text style={styles.sub}>= {s.points / RULES.ptPerYen}円分 ・ {s.streak}日連続ログイン中</Text>
-              {!!msg && <Text style={styles.msg}>{msg}</Text>}
-              <Pressable style={styles.btn} onPress={() => setScreen('game')}>
-                <Text style={styles.btnText}>ゲームで遊ぶ</Text>
-              </Pressable>
-              <Pressable onPress={() => { setMsg(''); setScreen('exchange'); }}>
-                <Text style={styles.link}>ポイント交換（{RULES.minExchangePt}ptから）</Text>
-              </Pressable>
-            </View>
-          )}
+            <ScrollView contentContainerStyle={st.scroll}>
+              <View style={st.head}>
+                <View style={st.logo}>
+                  <View style={st.coin}><Text style={[T.display, st.coinP]}>P</Text></View>
+                  <Text style={[T.display, st.logoText]}>PointGame</Text>
+                </View>
+                <Btn style={st.pill} onPress={() => go('exchange')} label="ポイント交換">
+                  <Text style={[T.black, st.pillText]}>交換</Text>
+                </Btn>
+              </View>
 
-          {screen === 'exchange' && (
-            <ScrollView contentContainerStyle={styles.list}>
-              <Text style={styles.label}>交換できるポイント</Text>
-              <Text style={styles.points}>{s.points}pt</Text>
-              {!!msg && <Text style={styles.msg}>{msg}</Text>}
-              {RULES.exchangeYen.map((yen) => {
-                const pt = yen * RULES.ptPerYen;
-                const ok = !!EXCHANGE_EMAIL && s.points >= pt;
-                return (
-                  <Pressable key={yen} style={[styles.btn, !ok && styles.off]} disabled={!ok} onPress={() => confirmExchange(yen)}>
-                    <Text style={styles.btnText}>Amazonギフトカード {yen}円分（{pt}pt）</Text>
-                  </Pressable>
-                );
-              })}
-              {s.requests.map((r) => (
-                <Pressable key={r.id} onPress={() => openMail(r)}>
-                  <Text style={styles.link}>申し込み {r.id}（{r.yen}円分・{r.date}）メールを開き直す</Text>
-                </Pressable>
-              ))}
-              <Text style={styles.note}>申し込みを確認してから、月に1回まとめてメールで送るよ。{'\n'}{TRADEMARK}</Text>
-              <Pressable onPress={() => { setMsg(''); setScreen('home'); }}>
-                <Text style={styles.link}>ホームへ</Text>
-              </Pressable>
+              <View style={st.pad}>
+                <View style={st.between}>
+                  <Text style={[T.bold, st.label]}>いまのポイント</Text>
+                  <Text style={[T.black, st.yenChip]}>{yen(s.points)}円分</Text>
+                </View>
+                <View style={st.bigRow}>
+                  <Text style={[T.display, st.big]} adjustsFontSizeToFit numberOfLines={1}>{num(s.points)}</Text>
+                  <Text style={[T.display, st.bigPt]}>pt</Text>
+                </View>
+                <View style={st.bar}>
+                  <View style={[st.barFill, { width: `${Math.min(100, (s.points / RULES.minExchangePt) * 100)}%` }]} />
+                </View>
+                <Text style={[T.bold, st.caption]}>
+                  {toGo > 0 ? `${yen(RULES.minExchangePt)}円分まで あと ${num(toGo)}pt` : '交換できるよ！'}
+                </Text>
+                {!!msg && <Text style={[T.black, st.msg]}>{msg}</Text>}
+              </View>
+
+              <Stamps streak={s.streak} />
+
+              <View style={[st.pad, st.gap]}>
+                <Btn style={st.primary} shadow={C.olive} onPress={() => go('game')} label="ゲームであそぶ">
+                  <Text style={[T.display, st.primaryText]}>▶ ゲームであそぶ</Text>
+                </Btn>
+                <Btn style={st.videoSmall} disabled={!canVideo} onPress={() => rewarded.show()} label="動画を見てポイントをもらう">
+                  <Text style={[T.black, st.videoSmallText]}>
+                    動画を見て <Text style={st.redChip}> +{RULES.videoPt}pt </Text>
+                  </Text>
+                  <Text style={[T.bold, st.small]}>今日あと{left}回</Text>
+                </Btn>
+              </View>
             </ScrollView>
           )}
 
-          {screen === 'game' && <Game onFinish={finishGame} />}
+          {screen === 'game' && (
+            <View style={st.main}>
+              <View style={st.gameHead}>
+                <Btn style={st.round} onPress={() => go('home')} label="ゲームをやめる">
+                  <Text style={[T.black, st.x]}>✕</Text>
+                </Btn>
+              </View>
+              <View style={st.main}>
+                <Game onFinish={finishGame} />
+              </View>
+            </View>
+          )}
 
           {screen === 'result' && (
-            <ScrollView contentContainerStyle={styles.list}>
-              {!!info?.title && <Text style={styles.gameTitle}>{info.title}</Text>}
-              {!!info?.sub && <Text style={styles.sub}>{info.sub}</Text>}
-              <Text style={styles.points}>+{gained}pt</Text>
-              {!!info && (
-                <View style={styles.card}>
+            <ScrollView contentContainerStyle={[st.scroll, st.resultPad]}>
+              <View style={st.resTop}>
+                <View style={st.resCoin}>
+                  <Text style={[T.display, st.resCoinNum]}>+{num(gained)}</Text>
+                  <Text style={[T.display, st.resCoinPt]}>pt</Text>
+                </View>
+                <View style={st.resText}>
+                  <Text style={[T.display, st.resTitle]}>{info?.title || 'ゲット！'}</Text>
+                  {!!info?.sub && <Text style={[T.black, st.label]}>{info.sub}</Text>}
+                  <Text style={[T.bold, st.small]}>合計 {num(s.points)}pt</Text>
+                </View>
+              </View>
+
+              {!!info?.lines.length && (
+                <View style={[st.card, st.lines]}>
                   {info.lines.map((l, i) => (
-                    <View key={i} style={styles.line}>
-                      <Text style={styles.sub}>{l.label}</Text>
-                      <Text style={styles.value}>{l.value}</Text>
+                    <View key={i} style={[st.lineRow, i > 0 && st.lineTop]}>
+                      <Text style={[T.medium, st.lineText]}>{l.label}</Text>
+                      <Text style={[T.black, st.lineText]}>{l.value}</Text>
                     </View>
                   ))}
                 </View>
               )}
-              {!!info?.note && <Text style={styles.note}>{info.note}</Text>}
-              <BannerAd unitId={AD.rect} size={BannerAdSize.MEDIUM_RECTANGLE} requestOptions={REQ} />
-              <Pressable
-                style={[styles.btn, (!rewarded.isLoaded || left <= 0) && styles.off]}
-                disabled={!rewarded.isLoaded || left <= 0}
-                onPress={() => rewarded.show()}
-              >
-                <Text style={styles.btnText}>▶ 動画を見て +{RULES.videoPt}pt（今日あと{left}回）</Text>
-              </Pressable>
-              <View style={styles.row}>
-                <Pressable onPress={() => leaveResult('game')}>
-                  <Text style={styles.link}>もう1回あそぶ</Text>
-                </Pressable>
-                <Pressable onPress={() => leaveResult('home')}>
-                  <Text style={styles.link}>ホームへ</Text>
-                </Pressable>
+              {!!info?.note && <Text style={[T.black, st.noteChip]}>{info.note}</Text>}
+
+              <View style={st.rect}>
+                <BannerAd unitId={AD.rect} size={BannerAdSize.MEDIUM_RECTANGLE} requestOptions={REQ} />
+              </View>
+
+              <View style={st.gap}>
+                <Btn style={st.videoBig} disabled={!canVideo} onPress={() => rewarded.show()} label="動画を見てポイントをもらう">
+                  <Text style={[T.display, st.videoBigText]}>▶ 動画を見て +{RULES.videoPt}pt</Text>
+                  <Text style={[T.bold, st.videoBigSub]}>あと{left}回</Text>
+                </Btn>
+                <View style={st.row2}>
+                  <Btn style={st.half} onPress={() => leaveResult('game')} label="もう1回あそぶ">
+                    <Text style={[T.display, st.halfText]}>もう1回</Text>
+                  </Btn>
+                  <Btn style={[st.half, st.ghost]} shadow="transparent" onPress={() => leaveResult('home')} label="ホームにもどる">
+                    <Text style={[T.black, st.halfText]}>ホーム</Text>
+                  </Btn>
+                </View>
+              </View>
+            </ScrollView>
+          )}
+
+          {screen === 'exchange' && (
+            <ScrollView contentContainerStyle={st.scroll}>
+              <View style={[st.head, st.headLeft]}>
+                <Btn style={st.round} onPress={() => go('home')} label="ホームにもどる">
+                  <Text style={[T.black, st.x]}>←</Text>
+                </Btn>
+                <Text style={[T.display, st.exTitle]}>ポイント交換</Text>
+              </View>
+
+              <View style={[st.pad, st.gap]}>
+                <View style={st.balance}>
+                  <Text style={[T.bold, st.balanceLabel]}>交換できるポイント</Text>
+                  <View style={st.bigRow}>
+                    <Text style={[T.display, st.balanceNum]}>{num(s.points)}</Text>
+                    <Text style={[T.display, st.balancePt]}>pt</Text>
+                    <Text style={[T.bold, st.balanceYen]}>{yen(s.points)}円分</Text>
+                  </View>
+                  <View style={st.darkBar}>
+                    <View style={[st.darkFill, { width: `${Math.min(100, (s.points / RULES.minExchangePt) * 100)}%` }]} />
+                  </View>
+                  <Text style={[T.bold, st.balanceLabel]}>{num(RULES.minExchangePt)}pt（{yen(RULES.minExchangePt)}円分）から交換できるよ</Text>
+                </View>
+
+                {!!msg && <Text style={[T.black, st.msg]}>{msg}</Text>}
+                <Text style={[T.display, st.h2]}>交換先をえらぶ</Text>
+
+                {RULES.exchangeYen.map((y) => {
+                  const pt = y * RULES.ptPerYen;
+                  const ok = !!EXCHANGE_EMAIL && s.points >= pt;
+                  return (
+                    <View key={y} style={[st.card, st.giftRow]}>
+                      <View style={st.giftIcon}><Text style={[T.display, st.giftIconText]}>¥</Text></View>
+                      <View style={st.giftText}>
+                        <Text style={[T.black, st.giftName]}>Amazonギフトカード</Text>
+                        <Text style={[T.bold, st.small]}>{num(y)}円分 ・ {num(pt)}pt</Text>
+                      </View>
+                      <Btn style={[st.giftBtn, ok ? st.giftOk : st.giftNg]} shadow={ok ? C.ink : 'transparent'} disabled={!ok} dim={false} onPress={() => confirmExchange(y)} label={`${y}円分に交換`}>
+                        <Text style={[T.black, ok ? st.giftOkText : st.giftNgText]}>{ok ? '交換する' : `あと${num(pt - s.points)}pt`}</Text>
+                      </Btn>
+                    </View>
+                  );
+                })}
+
+                {s.requests.length > 0 && <Text style={[T.display, st.h2]}>申し込みの履歴</Text>}
+                {s.requests.map((r) => (
+                  <Pressable key={r.id} style={st.history} onPress={() => openMail(r)} accessibilityRole="button">
+                    <Text style={[T.bold, st.small]}>{r.date}　{num(r.yen)}円分（{r.id}）</Text>
+                    <Text style={[T.black, st.historyLink]}>メールを開き直す</Text>
+                  </Pressable>
+                ))}
+
+                <Text style={[T.medium, st.note]}>申し込みを確認してから、月に1回まとめてメールで送るよ。{'\n'}ポイントは最後に使った日から{RULES.expireDays}日で消えるよ。</Text>
+                <Text style={[T.medium, st.tm]}>{TRADEMARK}</Text>
               </View>
             </ScrollView>
           )}
         </View>
 
-        {/* ボタンとくっつかないよう、上にすき間をあける */}
-        <View style={styles.banner}>
-          <BannerAd unitId={AD.banner} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} requestOptions={REQ} />
-        </View>
+        {/* 結果画面は四角い広告があるのでバナーは出さない。ボタンとくっつかないよう上にすき間をあける */}
+        {screen !== 'result' && (
+          <View style={st.banner}>
+            <BannerAd unitId={AD.banner} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} requestOptions={REQ} />
+          </View>
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#fafafa' },
+// 押すと沈むボタン（太い黒ふち＋ずらした影）
+function Btn({ onPress, disabled, style, shadow = C.ink, label, dim = true, children }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [st.btn, { shadowColor: shadow }, style, pressed && st.pressed, disabled && dim && st.off]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+// ログインスタンプ：来た日は赤い「済」、今日は黄色、7日目は黒
+function Stamps({ streak }) {
+  const today = ((Math.max(streak, 1) - 1) % RULES.streakDays) + 1;
+  return (
+    <View style={[st.card, st.stampCard]}>
+      <View style={st.between}>
+        <Text style={[T.display, st.h2]}>ログインスタンプ</Text>
+        <Text style={[T.bold, st.small]}>
+          {RULES.streakDays}日目で <Text style={[T.black, { color: C.red }]}>+{RULES.streakBonusPt}pt</Text>
+        </Text>
+      </View>
+      <View style={st.stamps}>
+        {Array.from({ length: RULES.streakDays }, (_, i) => i + 1).map((d) => {
+          const done = d < today, now = d === today, last = d === RULES.streakDays && !now;
+          const mark = done ? '済' : now ? `+${RULES.loginPt}` : last ? `+${RULES.streakBonusPt}` : '';
+          return (
+            <View key={d} style={st.stampCol}>
+              <View style={[st.dot, done && st.dotDone, now && st.dotNow, last && st.dotLast, d > today && !last && st.dotFuture]}>
+                <Text style={[T.display, { fontSize: done ? 15 : 11, color: done ? C.red : last ? C.yellow : C.ink }]}>{mark}</Text>
+              </View>
+              <Text style={[T.bold, st.tiny]}>{d}日目</Text>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const hard = (y) => ({ shadowOffset: { width: 0, height: y }, shadowOpacity: 1, shadowRadius: 0 });
+
+const st = StyleSheet.create({
+  root: { flex: 1 },
   main: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  list: { alignItems: 'center', gap: 16, padding: 24 },
-  label: { fontSize: 15, color: '#666' },
-  points: { fontSize: 48, fontWeight: '700' },
-  sub: { fontSize: 14, color: '#666' },
-  msg: { fontSize: 15, color: '#c2410c', fontWeight: '600' },
-  btn: { backgroundColor: '#222', paddingVertical: 14, paddingHorizontal: 28, borderRadius: 12 },
-  off: { opacity: 0.35 },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  link: { fontSize: 15, color: '#444', padding: 12 },
-  note: { fontSize: 12, color: '#999', textAlign: 'center' },
+  scroll: { paddingBottom: 16 },
+  pad: { paddingHorizontal: 20 },
+  gap: { gap: 14 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+
+  head: { height: 60, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headLeft: { justifyContent: 'flex-start', gap: 12 },
+  logo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  coin: { width: 30, height: 30, borderRadius: 15, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  coinP: { color: C.yellow, fontSize: 15 },
+  logoText: { fontSize: 21, color: C.ink },
+  pill: { height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: C.paper, minHeight: 44, ...hard(3) },
+  pillText: { fontSize: 15, color: C.ink },
+
+  label: { fontSize: 14, color: C.ink },
+  yenChip: { backgroundColor: C.ink, color: C.yellow, fontSize: 14, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, overflow: 'hidden' },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  big: { fontSize: 64, color: C.ink, flexShrink: 1 },
+  bigPt: { fontSize: 24, color: C.ink },
+  bar: { height: 16, marginTop: 10, borderWidth: 2, borderColor: C.ink, borderRadius: 10, backgroundColor: C.paper, overflow: 'hidden' },
+  barFill: { height: '100%', backgroundColor: C.red },
+  caption: { marginTop: 8, fontSize: 13, color: C.ink },
+  msg: { marginTop: 10, fontSize: 14, color: C.red },
+
+  card: { backgroundColor: C.paper, borderWidth: 2, borderColor: C.ink, borderRadius: 18, shadowColor: C.ink, ...hard(4) },
+  stampCard: { marginTop: 22, marginHorizontal: 20, padding: 16, gap: 14 },
+  h2: { fontSize: 17, color: C.ink },
+  small: { fontSize: 13, color: C.ink },
+  tiny: { fontSize: 11, color: C.ink },
+  stamps: { flexDirection: 'row', justifyContent: 'space-between' },
+  stampCol: { alignItems: 'center', gap: 5 },
+  dot: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: C.ink, backgroundColor: C.paper, alignItems: 'center', justifyContent: 'center' },
+  dotDone: { borderColor: C.red, transform: [{ rotate: '-14deg' }] },
+  dotNow: { backgroundColor: C.yellow },
+  dotLast: { backgroundColor: C.ink },
+  dotFuture: { borderStyle: 'dashed', borderColor: '#A9A595' },
+
+  btn: { borderWidth: 2, borderColor: C.ink, borderRadius: 16, alignItems: 'center', justifyContent: 'center', minHeight: 44, ...hard(4) },
+  pressed: { transform: [{ translateY: 3 }], shadowOffset: { width: 0, height: 1 } },
+  off: { opacity: 0.45 },
+  primary: { marginTop: 22, height: 66, borderRadius: 18, backgroundColor: C.ink, ...hard(5) },
+  primaryText: { fontSize: 21, color: C.yellow },
+  videoSmall: { height: 54, backgroundColor: C.paper, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },
+  videoSmallText: { fontSize: 16, color: C.ink },
+  redChip: { backgroundColor: C.red, color: C.paper, fontSize: 13 },
+
+  gameHead: { height: 56, paddingHorizontal: 20, justifyContent: 'center' },
+  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.paper, ...hard(3) },
+  x: { fontSize: 16, color: C.ink },
+
+  resultPad: { paddingHorizontal: 20, paddingTop: 14, gap: 16 },
+  resTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  resCoin: { width: 108, height: 108, borderRadius: 54, backgroundColor: C.ink, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', paddingTop: 36, transform: [{ rotate: '-6deg' }], shadowColor: C.olive, ...hard(5) },
+  resCoinNum: { fontSize: 32, color: C.yellow },
+  resCoinPt: { fontSize: 14, color: C.yellow, marginLeft: 2 },
+  resText: { flexShrink: 1, gap: 2 },
+  resTitle: { fontSize: 30, color: C.ink },
+  lines: { paddingVertical: 6, paddingHorizontal: 16 },
+  lineRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lineTop: { borderTopWidth: 1, borderTopColor: C.line },
+  lineText: { fontSize: 14, color: C.ink },
+  noteChip: { alignSelf: 'flex-start', backgroundColor: C.ink, color: C.paper, fontSize: 13, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, overflow: 'hidden' },
+  rect: { alignItems: 'center', marginBottom: 6 },
+  videoBig: { height: 64, borderRadius: 18, backgroundColor: C.red, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, ...hard(5) },
+  videoBigText: { fontSize: 18, color: C.paper },
+  videoBigSub: { fontSize: 13, color: C.paper },
+  row2: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1, height: 54, backgroundColor: C.paper },
+  ghost: { backgroundColor: 'transparent' },
+  halfText: { fontSize: 16, color: C.ink },
+
+  exTitle: { fontSize: 22, color: C.ink },
+  balance: { backgroundColor: C.ink, borderRadius: 18, padding: 18, gap: 4 },
+  balanceLabel: { fontSize: 12, color: '#D6D2C2' },
+  balanceNum: { fontSize: 38, color: C.yellow },
+  balancePt: { fontSize: 16, color: C.yellow },
+  balanceYen: { marginLeft: 'auto', fontSize: 14, color: C.paper },
+  darkBar: { height: 12, borderRadius: 6, backgroundColor: '#3A3830', overflow: 'hidden', marginVertical: 6 },
+  darkFill: { height: '100%', backgroundColor: C.yellow },
+  giftRow: { height: 76, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16 },
+  giftIcon: { width: 46, height: 46, borderRadius: 12, backgroundColor: C.yellow, borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  giftIconText: { fontSize: 18, color: C.ink },
+  giftText: { flex: 1, gap: 1 },
+  giftName: { fontSize: 15, color: C.ink },
+  giftBtn: { height: 44, paddingHorizontal: 12, borderRadius: 12, ...hard(3) },
+  giftOk: { backgroundColor: C.red },
+  giftOkText: { fontSize: 13, color: C.paper },
+  giftNg: { backgroundColor: '#F1EFE6', borderColor: '#C9C5B5' },
+  giftNgText: { fontSize: 12, color: C.muted },
+  history: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  historyLink: { fontSize: 13, color: C.red, textDecorationLine: 'underline' },
+  note: { fontSize: 12, lineHeight: 20, color: C.muted },
+  tm: { fontSize: 10, lineHeight: 16, color: '#6B675C' },
+
   banner: { paddingTop: 16, alignItems: 'center' },
-  gameTitle: { fontSize: 32, fontWeight: '900' },
-  card: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 12, padding: 14, gap: 8 },
-  line: { flexDirection: 'row', justifyContent: 'space-between' },
-  value: { fontSize: 15, fontWeight: '700' },
-  row: { flexDirection: 'row', gap: 8 },
 });

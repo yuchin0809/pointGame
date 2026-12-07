@@ -136,6 +136,8 @@ export default function Game({ onFinish }) {
 | `src/notify.js` | 毎日19時の通知 | ゆうた |
 | `src/ads.js` | 広告ID・全画面広告の回数 | ゆうた |
 | `src/exchange.js` | 交換の申し込みメール・受付用メールアドレス | ゆうた |
+| `src/theme.js` | 色とフォント（デザインの決まり） | ゆうた |
+| `tools/preview/` | アプリ全体をパソコンのブラウザで見た目確認する道具 | ゆうた |
 | `src/game/` | ゲーム | 先輩 |
 | `assets/game/` | ゲームの画像や音 | 先輩 |
 | `package.json` `app.json` `eas.json` | 部品とアプリの設定 | ゆうた |
@@ -176,3 +178,11 @@ eas build --profile development --platform ios
 ```
 
 広告が入っているので、Expo Go では動かない。開発用ビルドで確認する。
+
+### パソコンで見た目だけ確認する
+```
+cd tools/preview
+npm install
+npm start
+```
+iPhoneと同じ大きさのわくでアプリ全体が出る（広告は灰色の箱、動画はすぐ「見た」ことになる、保存はブラウザの中）。アドレスの最後に `?quick` を付けると、ゲームの代わりに「すぐ終わる」ボタンが出て、結果画面をすぐ確認できる。
