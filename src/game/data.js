@@ -40,21 +40,34 @@ export const ENEMY_TYPES = {
   shiitake: { name: 'シイタケ星人', hp: 30, r: 18, speed: 34, minStage: 4, shoots: true },
 };
 
-// ボス。ステージごとに順番に出てくる。weak: 弱点の味
-// attacks: ふだんの攻撃 / rage: 体力が半分を切ると「怒りモード」になり、この攻撃もまざる
-// 攻撃の種類：aim3 ねらい撃ち / rain 弾の雨 / ring 円形 / beam 予告つき極太ビーム / twin 3本ビーム（すき間に逃げる）
-//            sweep なぎはらいビーム / spiral うずまき弾 / split 分裂弾 / charge 体当たり / minions 子分よび
+// ボス。ステージごとに順番に出てくる（10体で1周。2周目からは固くなる）。weak: 弱点の味
+// ボスごとに「得意技」がちがう。最初のほうのボスは単調で、先に進むほど派手な技を使うボスが出てくる
+// attacks: ふだんの攻撃 / rage: 体力が半分を切ると「怒りモード」になって増える技（空なら、速くなるだけ）
+// names: 技の名前（攻撃のときに出る）
+// 技の種類：aim3 ねらい撃ち / rain 弾の雨 / ring 円形 / charge 体当たり / spiral うずまき弾 / split 分裂弾
+//          minions 子分よび / bomb ねらった場所で爆発 / tears 空から弾がふる / beam 予告つき極太ビーム
+//          twin 3本ビーム（すき間に逃げる） / sweep なぎはらいビーム
 export const BOSSES = [
   { type: 'pepper', name: 'ピーマン大王', weak: 'sour', line: 'にがさは正義ピー', rageLine: 'ピーマンを残すなー！',
-    attacks: ['aim3', 'beam', 'rain'], rage: ['split'] },
+    attacks: ['aim3', 'rain'], rage: [], names: { aim3: 'にがにが弾！', rain: 'タネの雨！' } },
   { type: 'carrot', name: 'ニンジン将軍', weak: 'salty', line: 'カロテンの力を思い知れ', rageLine: '全軍、突撃ーっ！',
-    attacks: ['aim3', 'charge', 'ring'], rage: ['sweep', 'minions'] },
+    attacks: ['aim3', 'charge'], rage: [], names: { charge: 'ニンジン突撃！' } },
   { type: 'eggplant', name: 'ナス魔人', weak: 'mild', line: 'ナスがままに…', rageLine: 'ナスすべなし…と思うなよ',
-    attacks: ['ring', 'spiral', 'rain'], rage: ['beam', 'split'] },
+    attacks: ['spiral', 'ring'], rage: [], names: { spiral: 'ナスうずまき！', ring: 'むらさきの輪！' } },
   { type: 'shiitake', name: 'シイタケ提督', weak: 'sour', line: 'ダシをとってやる', rageLine: '胞子をばらまけ！',
-    attacks: ['aim3', 'split', 'minions', 'ring'], rage: ['spiral', 'twin'] },
-  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'salty', line: '森ごと食らえ', rageLine: '大森林の怒りを見よ！',
-    attacks: ['twin', 'ring', 'spiral', 'aim3'], rage: ['sweep', 'charge', 'split'] },
+    attacks: ['split', 'aim3', 'minions'], rage: ['ring'], names: { split: '胞子爆弾！', minions: '出てこい、子分！' } },
+  { type: 'tomato', name: 'トマト男爵', weak: 'salty', line: 'グチャっとしてやるトマ', rageLine: '完熟ーっ！',
+    attacks: ['bomb', 'aim3'], rage: ['rain'], names: { bomb: 'トマト爆弾！' } },
+  { type: 'onion', name: 'タマネギ伯爵', weak: 'mild', line: '泣くがいい…', rageLine: '目にしみるだろう！',
+    attacks: ['tears', 'ring'], rage: ['spiral'], names: { tears: '涙の雨…！', ring: '輪切りリング！' } },
+  { type: 'negi', name: '長ネギ将校', weak: 'sour', line: '鍋に入れてやるネギ', rageLine: 'ネギ全開！',
+    attacks: ['beam', 'aim3'], rage: ['split'], names: { beam: 'ネギビーム！' } },
+  { type: 'celery', name: 'セロリ大佐', weak: 'salty', line: 'このクセがたまらんだろう', rageLine: 'スジまで食らえ！',
+    attacks: ['sweep', 'rain'], rage: ['charge'], names: { sweep: 'セロリのムチ！' } },
+  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'mild', line: '森ごと食らえ', rageLine: '大森林の怒りを見よ！',
+    attacks: ['twin', 'minions', 'ring'], rage: ['spiral', 'charge'], names: { twin: '大樹の柱！', minions: '森の兵隊！' } },
+  { type: 'goya', name: 'ゴーヤ帝王', weak: 'sour', line: 'にがみこそ王の味', rageLine: '真のにがさを知れ！！',
+    attacks: ['beam', 'spiral', 'bomb', 'twin'], rage: ['sweep', 'tears', 'split'], names: { beam: 'にがみビーム！', twin: '帝王の柱！', sweep: 'ゴーヤなぎはらい！' } },
 ];
 // ビームの数字（warn: 予告の秒数 / fire: 撃っている秒数 / width: 太さ）
 export const BEAM = { warn: 0.95, fire: 0.6, width: 34 };

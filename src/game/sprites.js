@@ -110,6 +110,65 @@ export const Veggie = memo(function Veggie({ type, boss }) {
         <Face top={12} brow />
       </>
     );
+  } else if (type === 'tomato') {
+    // トマト男爵：まっ赤でまんまる、頭に緑のヘタ
+    body = (
+      <>
+        <View style={v.tomato} />
+        <View style={[v.calyxLeaf, { left: 12, transform: [{ rotate: '-35deg' }] }]} />
+        <View style={[v.calyxLeaf, { left: 17 }]} />
+        <View style={[v.calyxLeaf, { left: 22, transform: [{ rotate: '35deg' }] }]} />
+        <View style={v.tomatoShine} />
+        <Face top={16} brow />
+      </>
+    );
+  } else if (type === 'onion') {
+    // タマネギ伯爵：茶色の皮、とがった頭、いつも涙目
+    body = (
+      <>
+        <View style={v.onionTip} />
+        <View style={v.onion} />
+        <View style={[v.onionLine, { left: 13 }]} />
+        <View style={[v.onionLine, { left: 26 }]} />
+        <Face top={18} sleepy />
+        <View style={[v.tear, { left: 11 }]} />
+        <View style={[v.tear, { left: 26 }]} />
+      </>
+    );
+  } else if (type === 'negi') {
+    // 長ネギ将校：下が白、上が緑の長い葉っぱ
+    body = (
+      <>
+        <View style={[v.negiLeaf, { left: 11, transform: [{ rotate: '-8deg' }] }]} />
+        <View style={[v.negiLeaf, { left: 20, transform: [{ rotate: '8deg' }] }]} />
+        <View style={v.negiWhite} />
+        <Face top={22} brow />
+      </>
+    );
+  } else if (type === 'celery') {
+    // セロリ大佐：うす緑のスジスジの茎が3本、上に葉っぱ
+    body = (
+      <>
+        <View style={[v.celeryLeaf, { left: 6 }]} />
+        <View style={[v.celeryLeaf, { left: 16, top: -2 }]} />
+        <View style={[v.celeryLeaf, { left: 26 }]} />
+        <View style={[v.celery, { left: 6 }]} />
+        <View style={[v.celery, { left: 15 }]} />
+        <View style={[v.celery, { left: 24 }]} />
+        <Face top={18} brow />
+      </>
+    );
+  } else if (type === 'goya') {
+    // ゴーヤ帝王：細長い緑、イボイボ
+    body = (
+      <>
+        <View style={v.goya} />
+        {[[12, 6], [24, 8], [11, 28], [25, 30], [18, 33]].map(([x, y], i) => (
+          <View key={i} style={[v.bump, { left: x, top: y }]} />
+        ))}
+        <Face top={13} brow />
+      </>
+    );
   } else if (type === 'carrot') {
     body = (
       <>
@@ -180,6 +239,19 @@ const v = StyleSheet.create({
   sleepy: { width: 8, height: 2, borderRadius: 1, marginTop: 3 },
   brow: { position: 'absolute', top: 0, width: 9, height: 2.5, backgroundColor: INK },
   pepper: { position: 'absolute', top: 6, left: 3, width: 34, height: 30, borderRadius: 13, backgroundColor: '#35b33c', borderWidth: 2, borderColor: '#17661c' },
+  tomato: { position: 'absolute', top: 6, left: 3, width: 34, height: 32, borderRadius: 16, backgroundColor: '#ff3b30', borderWidth: 2, borderColor: '#a3140c' },
+  tomatoShine: { position: 'absolute', top: 11, left: 8, width: 5, height: 8, borderRadius: 3, backgroundColor: '#ffb3ad' },
+  calyxLeaf: { position: 'absolute', top: 2, width: 6, height: 9, borderRadius: 3, backgroundColor: '#2f9e44' },
+  onion: { position: 'absolute', top: 8, left: 4, width: 32, height: 31, borderRadius: 16, backgroundColor: '#e3b778', borderWidth: 2, borderColor: '#9a6a2e' },
+  onionTip: { position: 'absolute', top: 0, left: 14, width: 0, height: 0, borderLeftWidth: 6, borderRightWidth: 6, borderBottomWidth: 11, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#c9954f' },
+  onionLine: { position: 'absolute', top: 11, width: 1.5, height: 24, backgroundColor: '#b8874a' },
+  tear: { position: 'absolute', top: 27, width: 4, height: 6, borderRadius: 2, backgroundColor: '#7fd3ff' },
+  negiLeaf: { position: 'absolute', top: 0, width: 9, height: 24, borderRadius: 5, backgroundColor: '#3fae49', borderWidth: 1.5, borderColor: '#1f6b27' },
+  negiWhite: { position: 'absolute', top: 18, left: 11, width: 18, height: 22, borderRadius: 7, backgroundColor: '#fbfff2', borderWidth: 2, borderColor: '#a9c79a' },
+  celery: { position: 'absolute', top: 12, width: 10, height: 28, borderRadius: 4, backgroundColor: '#b5e48c', borderWidth: 1.5, borderColor: '#6a9e35' },
+  celeryLeaf: { position: 'absolute', top: 2, width: 10, height: 12, borderRadius: 6, backgroundColor: '#52b33f' },
+  goya: { position: 'absolute', top: 1, left: 8, width: 24, height: 39, borderRadius: 12, backgroundColor: '#3c9d3c', borderWidth: 2, borderColor: '#1d5c1d' },
+  bump: { position: 'absolute', width: 4, height: 4, borderRadius: 2, backgroundColor: '#2a7a2a' },
   goldShine: { position: 'absolute', top: 10, left: 8, width: 6, height: 12, borderRadius: 3, backgroundColor: '#fff8c0' },
   pepperStem: { position: 'absolute', top: 0, left: 17, width: 6, height: 9, borderRadius: 2, backgroundColor: '#2f5a1a' },
   carrot: { position: 'absolute', top: 7, left: 6, width: 0, height: 0, borderLeftWidth: 14, borderRightWidth: 14, borderTopWidth: 33, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: '#ff8c1a' },

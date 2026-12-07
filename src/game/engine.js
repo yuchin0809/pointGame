@@ -226,7 +226,7 @@ function spawnBoss(w) {
   const def = bossOf(w.stage);
   const hp = Math.round(STAGE.bossHp * hpScale(w.stage));
   const b = {
-    id: w.nextId++, type: def.type, x: w.W / 2, y: -90, vx: 0, vy: 70, hp, maxHp: hp, r: 52,
+    id: w.nextId++, type: def.type, x: w.W / 2, y: -90, vx: 0, vy: 100, hp, maxHp: hp, r: 52,
     boss: true, def, t: 0, flash: 0, fireT: 1.6, atk: 0, pattern: 'boss', shoots: false,
   };
   w.enemies.push(b);
@@ -321,7 +321,8 @@ function bossAttack(w, b) {
   b.atk += 1;
   const sp = ebSpeed(w);
   const toP = Math.atan2(p.y - b.y, p.x - b.x);
-  if (ATTACK_NAME[kind]) popText(w, b.x, b.y + 70, ATTACK_NAME[kind], { color: b.rage ? '#ff5252' : '#ffe14d', size: 18, life: 0.9 });
+  const name = (b.def.names && b.def.names[kind]) || ATTACK_NAME[kind];
+  if (name) popText(w, b.x, b.y + 70, name, { color: b.rage ? '#ff5252' : '#ffe14d', size: 18, life: 0.9 });
   const widthUp = BEAM.width + Math.min(w.stage, 10) * 1.5;
   if (kind === 'aim3') {
     const n = w.stage >= 6 || b.rage ? 5 : 3;
@@ -368,6 +369,23 @@ function bossAttack(w, b) {
     b.charge = { st: 'wind', t: 0, tx: p.x };
     addBeam(w, { ox: p.x, oy: b.y, angle: Math.PI / 2, width: 96, warnOnly: true, warn: 1.4 });
     b.hold = 0;
+  } else if (kind === 'bomb') {
+    // ねらった場所（プレイヤーがいた場所）まで飛んで、そこで円形に爆発。着弾地点に印が出る
+    const targets = [[p.x, p.y]];
+    if (b.rage) targets.push([Math.max(30, Math.min(w.W - 30, p.x + (w.rng() < 0.5 ? -110 : 110))), p.y - 30]);
+    for (const [tx, ty] of targets) {
+      const x0 = b.x;
+      const y0 = b.y + 30;
+      const v = sp * 0.85;
+      const a = Math.atan2(ty - y0, tx - x0);
+      const time = Math.hypot(tx - x0, ty - y0) / v;
+      w.ebullets.push({ id: w.nextId++, x: x0, y: y0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 11, split: time, bomb: true });
+      addFx(w, { kind: 'mark', x: tx, y: ty, life: time });
+    }
+  } else if (kind === 'tears') {
+    // 空（画面の上）から、涙の弾がぱらぱらふってくる
+    w.emitters.push({ boss: b, tears: true, t: 0, life: 1.6, rate: b.rage ? 0.07 : 0.11, acc: 0, speed: sp * 0.8 });
+    b.hold = 0.8;
   } else if (kind === 'minions') {
     for (let i = 0; i < 3; i++) {
       const m = makeEnemy(w, pickType(w), b.x + (i - 1) * 50, b.y + 40, { vy: 140 });
@@ -376,7 +394,8 @@ function bossAttack(w, b) {
       w.enemies.push(m);
     }
   } else {
-    for (let i = 0; i < 6; i++) enemyShot(w, b.x + (w.rng() - 0.5) * 90, b.y + 30, Math.PI / 2 + (w.rng() - 0.5) * 0.7, sp * (0.8 + w.rng() * 0.4));
+    const n = w.stage <= 2 ? 4 : 6;
+    for (let i = 0; i < n; i++) enemyShot(w, b.x + (w.rng() - 0.5) * 90, b.y + 30, Math.PI / 2 + (w.rng() - 0.5) * 0.7, sp * (0.8 + w.rng() * 0.4));
   }
 }
 
@@ -818,7 +837,7 @@ export function step(w, rdt) {
       else {
         if (!e.ready) {
           e.ready = true;
-          popText(w, e.x, e.y + 70, 'バリア解除！', { color: '#9fd3ff', size: 16, life: 0.8 });
+          if (w.stage >= 3) popText(w, e.x, e.y + 70, 'バリア解除！', { color: '#9fd3ff', size: 16, life: 0.8 });
         }
         // ビームなどを撃っている間（hold）は、その場で止まる
         if (e.hold > 0) e.hold -= dt;
@@ -828,7 +847,9 @@ export function step(w, rdt) {
         }
         e.fireT -= dt;
         if (e.fireT <= 0 && w.phase === 'boss' && !(e.hold > 0)) {
-          e.fireT = Math.max(1.0, 2.1 - w.stage * 0.05) * (e.rage ? 0.75 : 1);
+          // 最初の2体はやさしく（攻撃の間が長い・怒っても速くなりすぎない）
+          const easy = w.stage <= 2;
+          e.fireT = Math.max(1.0, 2.1 - w.stage * 0.05) * (easy ? 1.25 : 1) * (e.rage ? (easy ? 0.88 : 0.75) : 1);
           bossAttack(w, e);
           if (e.hold > 0) e.fireT += e.hold * 0.5;
         }
@@ -881,8 +902,9 @@ export function step(w, rdt) {
       if (e.dead || e.gone || e.dying || e.y < -10) continue;
       if (b.hit && b.hit.has(e.id)) continue;
       if (!hitTest(b, e)) continue;
-      // ボスは登場しきるまでバリア（攻撃を見せる前に倒れてしまわないように）
-      if (e.boss && !e.ready) {
+      // ステージ3からのボスは、登場しきるまでバリア（技を見せる前に倒れてしまわないように）
+      // 最初の2体は技が単調なので、バリアなし（バリアがあると戦いが長くなって、はじめての人が負けやすい）
+      if (e.boss && !e.ready && w.stage >= 3) {
         b.gone = true;
         if (w.vrng() < 0.1) burst(w, 'spark', b.x, b.y, 2, 0.4, 200);
         break;
@@ -916,7 +938,7 @@ export function step(w, rdt) {
       b.split -= dt;
       if (b.split <= 0) {
         b.gone = true;
-        const n = 8 + Math.min(w.stage, 6);
+        const n = 6 + Math.min(w.stage, 6); // はじけたあとの弾の数
         const rot = w.rng() * Math.PI;
         for (let i = 0; i < n; i++) {
           const a = rot + (i / n) * Math.PI * 2;
@@ -937,6 +959,11 @@ export function step(w, rdt) {
     em.acc += dt;
     while (em.acc >= em.rate) {
       em.acc -= em.rate;
+      if (em.tears) {
+        const a = Math.PI / 2 + (w.rng() - 0.5) * 0.2;
+        w.ebullets.push({ id: w.nextId++, x: 20 + w.rng() * (W - 40), y: -10, vx: Math.cos(a) * em.speed, vy: Math.sin(a) * em.speed, r: 6, tear: true });
+        continue;
+      }
       for (let k = 0; k < em.arms; k++) enemyShot(w, em.boss.x, em.boss.y + 20, em.rot + (k / em.arms) * Math.PI * 2, em.speed);
       em.rot += em.rotStep;
     }

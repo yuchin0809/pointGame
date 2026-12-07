@@ -133,7 +133,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
           const tremble = e.dying ? Math.sin(rt * 140) * 5 : 0;
           return (
             <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20 }]}>
-              {e.boss && !e.ready && (
+              {e.boss && !e.ready && stage >= 3 && (
                 <View style={[st.barrier, { opacity: 0.4 + 0.3 * Math.sin(rt * 10) }]} />
               )}
               {e.rage && !e.dying && (
@@ -162,6 +162,8 @@ export default function Play({ width, height, stage, save, onEnd }) {
               st.ebullet,
               { left: b.x - b.r, top: b.y - b.r, width: b.r * 2, height: b.r * 2, borderRadius: b.r },
               b.split != null && { backgroundColor: '#ff9f1c', borderColor: Math.floor(rt * 12) % 2 ? '#fff' : '#ffe14d', borderWidth: 3 },
+              b.bomb && { backgroundColor: '#ff3b30', borderColor: '#7dff7a' },
+              b.tear && { backgroundColor: '#7fd3ff', borderColor: '#e6f7ff', borderTopLeftRadius: 2 },
             ]}
           />
         ))}
@@ -355,6 +357,12 @@ function Beam({ bm, rt }) {
 function Fx({ f, rt }) {
   if (f.t < 0) return null; // まだ出番じゃない（時間差の衝撃波）
   const fade = clamp01((f.life - f.t) / 0.3);
+  if (f.kind === 'mark') {
+    // トマト爆弾の着弾地点：赤い輪がちぢんでいく
+    const k = f.t / f.life;
+    const r = 34 - 14 * k;
+    return <View style={[st.abs, { left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, borderWidth: 2, borderColor: '#ff3b30', backgroundColor: '#ff3b3022', opacity: Math.floor(rt * 10) % 2 ? 0.9 : 0.5 }]} />;
+  }
   if (f.kind === 'ring') {
     const k = f.t / f.life;
     const r = f.maxR * (1 - Math.pow(1 - k, 3));
