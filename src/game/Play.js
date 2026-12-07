@@ -1,8 +1,9 @@
 // プレイ画面。毎コマ engine の step を呼んで、絵をかきなおす
 // 演出（光・ゆれ・紙ふぶき・大きい文字・RUSHの背景）は、engine が world に書いたものをここで描くだけ
 import { useEffect, useReducer, useRef } from 'react';
-import { View, Text, PanResponder, StyleSheet, Vibration } from 'react-native';
-import { createWorld, step } from './engine.js';
+import { View, Text, PanResponder, StyleSheet } from 'react-native';
+import { createWorld, step, AFTER } from './engine.js';
+import { vibrate } from './haptics.js';
 import { STAGE, RUSH, bossOf, tierOf, comboMul } from './data.js';
 import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip } from './sprites.js';
 
@@ -25,7 +26,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
   const [, redraw] = useReducer((x) => x + 1, 0);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
-  const lastBuzz = useRef({ n: 0, at: 0 });
+  const vibOn = save.vib !== false; // 格納庫で振動をOFFにできる
 
   // 画面を押したまま左右にスライドすると、自機が同じだけ動く（指で自機が隠れない）
   const dragStart = useRef(0);
@@ -37,7 +38,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
       onPanResponderGrant: () => {
         const w = world.current;
         dragStart.current = w.player.x;
-        if (w.phase === 'clear' && w.phaseT > 0.6) w.skip = true; // クリアの集計はタップでとばせる
+        if (w.phase === 'clear' && w.phaseT > AFTER * 0.6) w.skip = true; // 大爆発のあとは、タップでとばせる
       },
       onPanResponderMove: (_, g) => { world.current.targetX = dragStart.current + g.dx * 1.3; },
     }),
@@ -52,13 +53,10 @@ export default function Play({ width, height, stage, save, onEnd }) {
       last = now;
       const w = world.current;
       step(w, dt);
-      // 大きいできごとのときだけ、スマホをふるわせる（連続しすぎないように0.3秒あける）
-      if (w.buzz !== lastBuzz.current.n) {
-        lastBuzz.current.n = w.buzz;
-        if (w.rt - lastBuzz.current.at > 0.3) {
-          lastBuzz.current.at = w.rt;
-          try { Vibration.vibrate(); } catch {}
-        }
+      // このコマで起きたできごとに合わせて、スマホをふるわせる（haptics.js）
+      if (w.buzzQ.length) {
+        if (vibOn) vibrate(w.buzzQ);
+        w.buzzQ.length = 0;
       }
       if (w.done && !ended) {
         ended = true;
@@ -102,8 +100,8 @@ export default function Play({ width, height, stage, save, onEnd }) {
           t={rt}
           count={mood === 'clear' ? 10 : 9}
           color={mood === 'clear' ? '#ffe14d' : '#ffffff'}
-          rainbow={mood === 'super'}
-          opacity={mood === 'clear' ? 0.16 : 0.08 + 0.14 * strobe}
+          rainbow={mood === 'super' || (mood === 'clear' && w.phaseT < AFTER)}
+          opacity={mood === 'clear' ? (w.phaseT < AFTER ? 0.3 : 0.16) : 0.08 + 0.14 * strobe}
         />
       )}
 
@@ -135,6 +133,15 @@ export default function Play({ width, height, stage, save, onEnd }) {
           const tremble = e.dying ? Math.sin(rt * 140) * 5 : 0;
           return (
             <View key={e.id} style={[st.abs, { left: e.x - 20 + tremble, top: e.y - 20 }]}>
+              {e.boss && !e.ready && (
+                <View style={[st.barrier, { opacity: 0.4 + 0.3 * Math.sin(rt * 10) }]} />
+              )}
+              {e.rage && !e.dying && (
+                <View style={[st.rageAura, { opacity: 0.35 + 0.3 * beat, transform: [{ scale: 1 + 0.15 * beat }] }]} />
+              )}
+              {e.glow > 0 && (
+                <View style={[st.bossGlow, { opacity: Math.min(1, e.glow * 1.3), transform: [{ scale: 0.6 + e.glow * 1.4 }] }]} />
+              )}
               {e.gold && <View style={[st.goldGlow, { opacity: 0.5 + 0.5 * Math.sin(rt * 12), transform: [{ scale: 1 + 0.2 * Math.sin(rt * 8) }] }]} />}
               <View style={[{ opacity: e.flash > 0 ? 0.55 : 1 }, e.boss && { transform: [{ scale: 2.6 }] }]}>
                 <Veggie type={e.gold ? 'gold' : e.type} boss={e.boss} />
@@ -146,8 +153,17 @@ export default function Play({ width, height, stage, save, onEnd }) {
         {w.bullets.map((b) => (
           <View key={b.id} style={[st.abs, bulletStyle(b, w.rushLevel)]} />
         ))}
+        {w.beams.map((bm) => <Beam key={bm.id} bm={bm} rt={rt} />)}
         {w.ebullets.map((b) => (
-          <View key={b.id} style={[st.abs, st.ebullet, { left: b.x - 6, top: b.y - 6 }]} />
+          <View
+            key={b.id}
+            style={[
+              st.abs,
+              st.ebullet,
+              { left: b.x - b.r, top: b.y - b.r, width: b.r * 2, height: b.r * 2, borderRadius: b.r },
+              b.split != null && { backgroundColor: '#ff9f1c', borderColor: Math.floor(rt * 12) % 2 ? '#fff' : '#ffe14d', borderWidth: 3 },
+            ]}
+          />
         ))}
 
         {w.phase !== 'dead' || w.phaseT < 0.2 ? (
@@ -221,6 +237,7 @@ export default function Play({ width, height, stage, save, onEnd }) {
         <View style={st.bossBar} pointerEvents="none">
           <View style={st.bossRow}>
             <Text style={st.bossName}>{bdef.name}</Text>
+            {w.boss.rage && <Text style={[st.rageLabel, { opacity: 0.5 + 0.5 * beat }]}>怒り</Text>}
             <Text style={st.weakLabel}>弱点</Text>
             <AttrChip attr={bdef.weak} small />
           </View>
@@ -300,8 +317,49 @@ function RushGauge({ combo, rt }) {
   );
 }
 
+// ビーム：予告は細い赤い線が点滅＋根元に光がたまる → 発射は太い光の柱
+function Beam({ bm, rt }) {
+  const L = 1600;
+  const cx = bm.ox + Math.cos(bm.angle) * (L / 2);
+  const cy = bm.oy + Math.sin(bm.angle) * (L / 2);
+  const rot = `${bm.angle - Math.PI / 2}rad`;
+  const bar = (wid, color, opacity) => (
+    <View style={[st.abs, { left: cx - wid / 2, top: cy - L / 2, width: wid, height: L, backgroundColor: color, opacity, transform: [{ rotate: rot }] }]} />
+  );
+  if (bm.t < bm.warn) {
+    const k = bm.t / bm.warn;
+    const blink = Math.floor(rt * (8 + 16 * k)) % 2 === 0;
+    const r = 4 + 18 * k;
+    return (
+      <>
+        {bar(bm.warnOnly ? bm.width : bm.width * 0.9, '#ff2e63', 0.08 + 0.1 * k)}
+        {bar(2, blink ? '#ff2e63' : '#ffd1dc', 0.9)}
+        {!bm.warnOnly && <View style={[st.abs, st.charge, { left: bm.ox - r, top: bm.oy - r, width: r * 2, height: r * 2, borderRadius: r }]} />}
+        {bm.sweepTo != null && bar(2, '#ff2e63', 0.4)}
+      </>
+    );
+  }
+  const ft = bm.t - bm.warn;
+  const grow = clamp01(ft / 0.08);
+  const end = clamp01((bm.warn + bm.fire - bm.t) / 0.15);
+  const wid = bm.width * grow * (0.4 + 0.6 * end) * (1 + 0.08 * Math.sin(rt * 60));
+  return (
+    <>
+      {bar(wid * 1.7, '#ff2e63', 0.35)}
+      {bar(wid, '#ff7ea6', 0.9)}
+      {bar(wid * 0.45, '#ffffff', 1)}
+    </>
+  );
+}
+
 function Fx({ f, rt }) {
+  if (f.t < 0) return null; // まだ出番じゃない（時間差の衝撃波）
   const fade = clamp01((f.life - f.t) / 0.3);
+  if (f.kind === 'ring') {
+    const k = f.t / f.life;
+    const r = f.maxR * (1 - Math.pow(1 - k, 3));
+    return <View style={[st.abs, { left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, borderWidth: 6 * (1 - k) + 1, borderColor: f.color, opacity: 1 - k }]} />;
+  }
   if (f.kind === 'boom') {
     const r = (f.big ? 70 : 22) * (0.4 + f.t / f.life);
     return <View style={[st.abs, st.boom, { borderColor: f.color || '#ffb347', left: f.x - r, top: f.y - r, width: r * 2, height: r * 2, borderRadius: r, opacity: 1 - f.t / f.life }]} />;
@@ -352,7 +410,8 @@ function Slam({ s, rt }) {
 
 // クリアの集計：点数がジャラジャラ数え上がって、ボーナスが1行ずつ「タタタン」と出る
 function ClearBoard({ w, stage }) {
-  const t = w.phaseT;
+  const t = w.phaseT - AFTER; // 大爆発・花火のあとから出す
+  if (t < 0) return null;
   const k = clamp01((t - 0.3) / 1.4);
   const shown = Math.round(w.score * (1 - Math.pow(1 - k, 3)));
   const newBest = k >= 1 && w.score > w.best;
@@ -403,7 +462,12 @@ const st = StyleSheet.create({
   abs: { position: 'absolute' },
   fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
   star: { position: 'absolute', backgroundColor: '#ffffff99', borderRadius: 2 },
-  ebullet: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ff2e63', borderWidth: 2, borderColor: '#ffd1dc' },
+  ebullet: { backgroundColor: '#ff2e63', borderWidth: 2, borderColor: '#ffd1dc' },
+  charge: { backgroundColor: '#ffd1dc', borderWidth: 3, borderColor: '#ff2e63' },
+  barrier: { position: 'absolute', left: -44, top: -44, width: 128, height: 128, borderRadius: 64, borderWidth: 3, borderColor: '#9fd3ff', backgroundColor: '#9fd3ff22' },
+  rageAura: { position: 'absolute', left: -40, top: -40, width: 120, height: 120, borderRadius: 60, backgroundColor: '#ff2040', borderWidth: 4, borderColor: '#ffb3c0' },
+  bossGlow: { position: 'absolute', left: -50, top: -50, width: 140, height: 140, borderRadius: 70, backgroundColor: '#ffffff' },
+  rageLabel: { color: '#fff', backgroundColor: '#ff2040', fontSize: 10, fontWeight: '900', paddingHorizontal: 4, borderRadius: 4 },
   boom: { borderWidth: 4 },
   pop: { textAlign: 'center', fontWeight: '900', textShadowColor: '#000', textShadowRadius: 3 },
   num: { width: 80, textAlign: 'center', fontWeight: '900', fontSize: 15, textShadowColor: '#000', textShadowRadius: 3 },

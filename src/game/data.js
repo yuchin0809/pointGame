@@ -41,13 +41,23 @@ export const ENEMY_TYPES = {
 };
 
 // ボス。ステージごとに順番に出てくる。weak: 弱点の味
+// attacks: ふだんの攻撃 / rage: 体力が半分を切ると「怒りモード」になり、この攻撃もまざる
+// 攻撃の種類：aim3 ねらい撃ち / rain 弾の雨 / ring 円形 / beam 予告つき極太ビーム / twin 3本ビーム（すき間に逃げる）
+//            sweep なぎはらいビーム / spiral うずまき弾 / split 分裂弾 / charge 体当たり / minions 子分よび
 export const BOSSES = [
-  { type: 'pepper', name: 'ピーマン大王', weak: 'sour', line: 'にがさは正義ピー', attacks: ['aim3', 'rain'] },
-  { type: 'carrot', name: 'ニンジン将軍', weak: 'salty', line: 'カロテンの力を思い知れ', attacks: ['aim3', 'ring'] },
-  { type: 'eggplant', name: 'ナス魔人', weak: 'mild', line: 'ナスがままに…', attacks: ['ring', 'rain'] },
-  { type: 'shiitake', name: 'シイタケ提督', weak: 'sour', line: 'ダシをとってやる', attacks: ['aim3', 'ring', 'rain'] },
-  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'salty', line: '森ごと食らえ', attacks: ['ring', 'aim3', 'rain'] },
+  { type: 'pepper', name: 'ピーマン大王', weak: 'sour', line: 'にがさは正義ピー', rageLine: 'ピーマンを残すなー！',
+    attacks: ['aim3', 'beam', 'rain'], rage: ['split'] },
+  { type: 'carrot', name: 'ニンジン将軍', weak: 'salty', line: 'カロテンの力を思い知れ', rageLine: '全軍、突撃ーっ！',
+    attacks: ['aim3', 'charge', 'ring'], rage: ['sweep', 'minions'] },
+  { type: 'eggplant', name: 'ナス魔人', weak: 'mild', line: 'ナスがままに…', rageLine: 'ナスすべなし…と思うなよ',
+    attacks: ['ring', 'spiral', 'rain'], rage: ['beam', 'split'] },
+  { type: 'shiitake', name: 'シイタケ提督', weak: 'sour', line: 'ダシをとってやる', rageLine: '胞子をばらまけ！',
+    attacks: ['aim3', 'split', 'minions', 'ring'], rage: ['spiral', 'twin'] },
+  { type: 'broccoli', name: 'ブロッコリー総統', weak: 'salty', line: '森ごと食らえ', rageLine: '大森林の怒りを見よ！',
+    attacks: ['twin', 'ring', 'spiral', 'aim3'], rage: ['sweep', 'charge', 'split'] },
 ];
+// ビームの数字（warn: 予告の秒数 / fire: 撃っている秒数 / width: 太さ）
+export const BEAM = { warn: 0.95, fire: 0.6, width: 34 };
 export const bossOf = (stage) => BOSSES[(stage - 1) % BOSSES.length];
 
 // ステージの作り
@@ -129,6 +139,7 @@ export const newSave = () => ({
   upg: { pow: 1, rapid: 1, hp: 1 },
   crew: { ume: 1 }, // 持っている隊員とレベル
   slots: ['ume', null], // 左・右に乗る隊員
+  vib: true, // 振動 ON/OFF（格納庫で切りかえ）
   next: null, // クリアした直後だけ「次に出撃するステージ」が入る（次に開いたとき、格納庫をとばしてすぐ出撃するため）
 });
 

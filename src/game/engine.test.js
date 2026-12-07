@@ -2,15 +2,32 @@
 // 自動で遊ぶロボットを動かして、ゲームのバランスと「約束」（onFinish の score）を確かめる
 import assert from 'node:assert/strict';
 import { createWorld, step, applyResult, resultInfo } from './engine.js';
-import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO } from './data.js';
+import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM } from './data.js';
 
 const W = 390;
 const H = 640;
 const DT = 1 / 60;
 
-// かんたんなロボット：一番下の敵をねらい、近い弾や敵からはよける
+// かんたんなロボット：一番下の敵をねらい、近い弾や敵からはよける。ビームの予告を見たら逃げる（人も予告を見てよけるので）
+function beamXAt(bm, y) {
+  return bm.ox + ((y - bm.oy) * Math.cos(bm.angle)) / Math.max(0.2, Math.sin(bm.angle));
+}
 function bot(w) {
   const p = w.player;
+  // ビーム：いちばん近い「安全な場所」へ
+  const hot = (x) => w.beams.some((bm) => {
+    const a = bm.sweepTo != null ? [bm.angle, bm.sweepTo] : [bm.angle];
+    return a.some((ang) => Math.abs(beamXAt({ ...bm, angle: ang }, p.y) - x) < bm.width / 2 + 26);
+  });
+  if (w.beams.length && hot(p.x)) {
+    let best = p.x;
+    for (let d = 20; d < w.W; d += 20) {
+      if (p.x - d > 24 && !hot(p.x - d)) { best = p.x - d; break; }
+      if (p.x + d < w.W - 24 && !hot(p.x + d)) { best = p.x + d; break; }
+    }
+    w.targetX = best;
+    return;
+  }
   let danger = null;
   for (const b of w.ebullets) if (b.y < p.y && p.y - b.y < 110 && Math.abs(b.x - p.x) < 34) danger = b;
   for (const e of w.enemies) if (!e.boss && e.y < p.y && p.y - e.y < 120 && Math.abs(e.x - p.x) < 40) danger = e;
@@ -94,7 +111,7 @@ for (const seed of [1, 2, 3]) {
 {
   const s = { ...newSave(), crew: { ume: 1, shake: 1 }, slots: ['ume', null] };
   const w = createWorld({ width: W, height: H, stage: 1, save: s, seed: 1 }); // ステージ1のボスの弱点は「すっぱい」(うめ)
-  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 1000, maxHp: 1000, r: 50, boss: true, def: { weak: 'sour', attacks: ['aim3'] }, t: 0, flash: 0, fireT: 99, vy: 0 });
+  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 1000, maxHp: 1000, r: 50, boss: true, ready: true, def: { weak: 'sour', attacks: ['aim3'] }, t: 0, flash: 0, fireT: 99, vy: 0 });
   w.bullets.push({ id: 1, x: 100, y: 100, vx: 0, vy: 0, r: 4, dmg: 10, attr: 'sour' });
   w.bullets.push({ id: 2, x: 100, y: 100, vx: 0, vy: 0, r: 4, dmg: 10, attr: 'salty' });
   w.phase = 'boss';
@@ -154,14 +171,17 @@ function quietWorld() {
 {
   const w = createWorld({ width: W, height: H, stage: 1, save: newSave(), seed: 1 });
   w.phase = 'boss';
-  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 1, maxHp: 1000, r: 50, boss: true, def: { weak: 'sour', name: 'テスト大王', attacks: ['aim3'] }, t: 0, flash: 0, fireT: 99, vy: 0 });
+  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 1, maxHp: 1000, r: 50, boss: true, ready: true, def: { weak: 'sour', name: 'テスト大王', attacks: ['aim3'] }, t: 0, flash: 0, fireT: 99, vy: 0 });
   w.boss = w.enemies[w.enemies.length - 1];
   w.ebullets.push({ id: 1, x: 300, y: 50, vx: 0, vy: 0, r: 6 });
   w.bullets.push({ id: 2, x: 100, y: 100, vx: 0, vy: 0, r: 4, dmg: 10, attr: null });
   step(w, 0.0001);
   assert.equal(w.phase, 'finish', 'ボスの体力が0になるとタメに入る');
   assert.equal(w.ebullets.length, 0, '敵の弾は消える');
-  for (let i = 0; i < 90 && w.phase === 'finish'; i++) step(w, 1 / 60);
+  let finishFrames = 0;
+  for (; finishFrames < 400 && w.phase === 'finish'; finishFrames++) step(w, 1 / 60);
+  assert.ok(finishFrames / 60 > 2, `タメ〜大爆発は2秒以上（${(finishFrames / 60).toFixed(1)}秒）`);
+  assert.ok(w.buzzQ.includes('boss'), '大爆発でふるえる');
   assert.equal(w.phase, 'clear', 'タメのあと爆発してクリア');
   assert.ok(w.tally.length >= 3, 'クリア集計の行がある');
   assert.ok(w.ndBonus > 0, '当たっていないのでノーダメージボーナス');
@@ -197,6 +217,48 @@ function quietWorld() {
   while (!w.done) { bot(w); step(w, DT); most = Math.max(most, w.fx.length); }
   assert.ok(most <= 220, `演出の粒は220こまで（${most}）`);
   console.log(`ステージ2: 最大${w.maxCombo}コンボ / RUSH${w.rushCount}回 / 粒は最大${most}こ`);
+}
+
+// 11. ボスの攻撃は全部ちゃんと動く（エラーにならない・弾やビームが出る）
+{
+  const kinds = [...new Set(BOSSES.flatMap((b) => [...b.attacks, ...b.rage]))];
+  for (const kind of kinds) {
+    const w = createWorld({ width: W, height: H, stage: 5, save: newSave(), seed: 2 });
+    w.phase = 'boss';
+    const def = { ...BOSSES[0], attacks: [kind], rage: [] };
+    w.enemies.push({ id: 999, type: 'pepper', x: W / 2, y: 150, hp: 1e9, maxHp: 1e9, r: 52, boss: true, def, t: 0, flash: 0, fireT: 0.01, atk: 0, vy: 0 });
+    w.boss = w.enemies[w.enemies.length - 1];
+    let seen = false;
+    for (let i = 0; i < 60 * 3; i++) {
+      step(w, 1 / 60);
+      if (w.ebullets.length || w.beams.length || w.emitters.length || w.enemies.length > 1 || w.boss.charge) seen = true;
+    }
+    assert.ok(seen, `攻撃「${kind}」が出る`);
+  }
+  console.log(`ボスの攻撃 ${kinds.length}種類：${kinds.join(' ')}`);
+}
+
+// 12. ビームは予告中は当たらず、発射中に中にいると当たる。外にいれば当たらない
+{
+  const w = quietWorld();
+  w.player.x = 100; w.targetX = 100;
+  w.beams.push({ id: 1, ox: 100, oy: 0, angle: Math.PI / 2, angVel: 0, width: 30, warn: 0.5, fire: 0.5, t: 0 });
+  w.beams.push({ id: 2, ox: 300, oy: 0, angle: Math.PI / 2, angVel: 0, width: 30, warn: 0.5, fire: 0.5, t: 0 });
+  step(w, 0.3);
+  assert.equal(w.hurtCount, 0, '予告中は当たらない');
+  step(w, 0.3);
+  assert.equal(w.hurtCount, 1, '発射中のビームに当たる（外のビームには当たらない）');
+}
+
+// 13. ボスの体力が半分を切ると怒りモード
+{
+  const w = createWorld({ width: W, height: H, stage: 1, save: newSave(), seed: 1 });
+  w.phase = 'boss';
+  w.enemies.push({ id: 999, type: 'pepper', x: 100, y: 100, hp: 510, maxHp: 1000, r: 50, boss: true, ready: true, def: BOSSES[0], t: 0, flash: 0, fireT: 99, atk: 0, vy: 0 });
+  w.bullets.push({ id: 2, x: 100, y: 100, vx: 0, vy: 0, r: 4, dmg: 20, attr: null });
+  step(w, 0.0001);
+  assert.ok(w.enemies.find((e) => e.id === 999).rage, '怒りモードになる');
+  assert.ok(w.buzzQ.includes('rage'), '怒りモードでふるえる');
 }
 
 console.log('ゲームのテスト：全部OK');
