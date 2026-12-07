@@ -6,7 +6,7 @@ export const RULES = {
   streakBonusPt: 100,
   gamePt: 10,
   videoPt: 50,
-  videoPerDay: 10,
+  videoPerDay: 30, // 動画は1日30本まで（2026-12-07に10本から変更）
   minExchangePt: 50000, // 500円分から交換
   exchangeYen: [500, 1000, 3000], // Amazonギフトカードの金額
   keepRequests: 10, // 交換の履歴はスマホに10件まで残す
