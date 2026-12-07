@@ -1,8 +1,8 @@
 // 実行: node src/game/engine.test.js
 // 自動で遊ぶロボットを動かして、ゲームのバランスと「約束」（onFinish の score）を確かめる
 import assert from 'node:assert/strict';
-import { createWorld, step, applyResult, resultInfo, revive, giveUp, CONT_WAIT } from './engine.js';
-import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM, bossOf, modOf, MODS } from './data.js';
+import { createWorld, step, applyResult, resultInfo, revive, giveUp, CONT_WAIT, orbPositions } from './engine.js';
+import { newSave, UPGRADES, crewLvCost, CREW, CREW_MAX_LV, RUSH, COMBO, BOSSES, BEAM, bossOf, modOf, modsOf, MODS, traitsOf, TRAITS, allyOf, ALLY, ENEMY_TYPES, hpScale } from './data.js';
 
 const W = 390;
 const H = 640;
@@ -29,6 +29,20 @@ function bot(w) {
     }
     w.targetX = best;
     return;
+  }
+  // 弾の壁：いちばん近い列の「すき間」へ行く（人も すき間を見てくぐるので）
+  let row = null;
+  for (const b of w.ebullets) if (b.wall && b.y < p.y + 22 && p.y - b.y < 260 && (!row || b.y > row)) row = b.y;
+  if (row != null) {
+    const xs = w.ebullets.filter((b) => b.wall && Math.abs(b.y - row) < 4).map((b) => b.x).sort((a, b) => a - b);
+    let gap = null;
+    let gw = 0;
+    for (let i = 0; i <= xs.length; i++) {
+      const a = i === 0 ? 0 : xs[i - 1];
+      const b = i === xs.length ? w.W : xs[i];
+      if (b - a > gw) { gw = b - a; gap = (a + b) / 2; }
+    }
+    if (gap != null) { w.targetX = gap; return; }
   }
   let danger = null;
   for (const b of w.ebullets) if (b.y < p.y && p.y - b.y < 110 && Math.abs(b.x - p.x) < 34) danger = b;
@@ -322,7 +336,7 @@ function quietWorld() {
   assert.ok(!revive(w), '終わったあとは復活しない');
 
   // コンティニューすると、ボス戦の続きからクリアできることがある（ボスの体力はそのまま）
-  const mid = spendAll({ ...newSave(), coins: 1500 });
+  const mid = spendAll({ ...newSave(), coins: 1000 });
   w = createWorld({ width: W, height: H, stage: 6, save: mid, seed: 2 });
   let revived = 0;
   n = 0;
@@ -337,20 +351,29 @@ function quietWorld() {
   console.log(`コンティニュー：${revived ? '1回つかって' : 'つかわずに'}${w.done.cleared ? 'クリア' : 'しっぱい'}`);
 }
 
-// 15. ステージ11からは「ボスが激辛」＋「ステージのくせ」で毎回ちがう
+// 15. ステージ11からは「新しいボス」＋「ステージのくせ」、21からは「激辛ボス」＋「ボスの特性」
 {
   assert.equal(modOf(10), null, 'ステージ10までは、くせなし');
+  assert.equal(new Set(BOSSES.map((b) => b.type)).size, 20, 'ボスは20種類');
   const mods = new Set();
-  for (let s = 11; s <= 16; s++) mods.add(modOf(s));
-  assert.equal(mods.size, 6, 'ステージ11〜16で、くせが6種類ぜんぶ出る');
-  for (let s = 11; s <= 40; s++) assert.notEqual(modOf(s), modOf(s + 1), 'となりのステージは、くせがちがう');
-  assert.ok(bossOf(11).name !== bossOf(1).name && bossOf(11).loop === 1, '11のボスは「激辛」');
-  assert.ok(bossOf(11).attacks.length > bossOf(1).attacks.length, '激辛ボスは技がふえる');
-  assert.ok(bossOf(21).rage.length > bossOf(11).rage.length, '3周目は怒ったときの技もふえる');
+  for (let s = 11; s <= 19; s++) mods.add(modOf(s));
+  assert.equal(mods.size, Object.keys(MODS).length, 'ステージ11〜19で、くせが全種類出る');
+  for (let s = 11; s <= 200; s++) assert.notEqual(modOf(s), modOf(s + 1), 'となりのステージは、くせがちがう');
+  assert.equal(modsOf(31).length, 2, '31からは、くせが2つ重なる');
+  assert.equal(modsOf(51).length, 3, '51からは、くせが3つ重なる');
+  assert.ok(bossOf(11).name !== bossOf(1).name && bossOf(11).loop === 0, '11からは新しいボス');
+  assert.ok(bossOf(21).loop === 1 && bossOf(21).name.startsWith('激辛'), '21のボスは「激辛」');
+  assert.ok(bossOf(21).attacks.length > bossOf(1).attacks.length, '激辛ボスは技がふえる');
+  assert.ok(bossOf(41).rage.length > bossOf(21).rage.length, '3周目は怒ったときの技もふえる');
+  assert.equal(traitsOf(20).length, 0, 'ステージ20まではボスの特性なし');
+  assert.equal(traitsOf(21).length, 1, '21からボスに特性が1つ');
+  assert.ok(traitsOf(60).length > traitsOf(30).length, '先に進むほど特性がふえる');
+  assert.equal(traitsOf(200).length, Object.keys(TRAITS).length, 'いずれ特性が全部つく');
+  assert.ok(hpScale(100) > hpScale(50) && hpScale(50) > hpScale(21), '敵の固さはどこまでも上がる');
 
   // くせごとに、ちゃんと遊べる（ロボットで最後まで動かして、エラーにならない・くせが効いている）
   const strong = spendAll({ ...newSave(), coins: 400000 });
-  for (let s = 11; s <= 16; s++) {
+  for (let s = 11; s <= 19; s++) {
     const w = createWorld({ width: W, height: H, stage: s, save: { ...strong, maxStage: s }, seed: s });
     let meteors = 0;
     let small = 0;
@@ -372,8 +395,206 @@ function quietWorld() {
     if (m === 'giant') assert.ok(big > 0, '巨大化：大きい敵が来る');
     if (m === 'fever') assert.equal(w.rushAt, 10, 'フィーバー：10コンボでRUSH');
     if (m === 'gold') assert.equal(w.goldMax, 3, '黄金：金ピーマンが3回まで');
-    console.log(`ステージ${s}（${bossOf(s).name}・くせ：${MODS[m].name}）：${w.done.cleared ? 'クリア' : 'しっぱい'} / 最大${w.maxCombo}コンボ / RUSH${w.rushCount}回 / コメ${w.coinsGot}`);
+    console.log(`ステージ${s}（${bossOf(s).name}・くせ：${MODS[m].name}）：${w.done.cleared ? 'クリア' : 'しっぱい'} / 最大${w.maxCombo}コンボ / コメ${w.coinsGot}`);
   }
+}
+
+// 16. どこまで進んでもエラーにならない（ステージ21〜120をとびとびに、ロボットで少し遊ぶ）
+{
+  const strong = spendAll({ ...newSave(), coins: 2000000 });
+  for (const s of [21, 25, 29, 33, 37, 45, 60, 80, 120]) {
+    const w = createWorld({ width: W, height: H, stage: s, save: { ...strong, maxStage: s }, seed: s });
+    w.player.hp = 999; // 最後まで動かすため
+    let n = 0;
+    let most = 0;
+    while (!w.done && n++ < 60 * 300) {
+      bot(w);
+      step(w, DT);
+      most = Math.max(most, w.ebullets.length + w.enemies.length);
+      assert.ok(Number.isFinite(w.player.x) && Number.isFinite(w.score), `ステージ${s}：数字がこわれない`);
+      if (w.boss) assert.ok(Number.isFinite(w.boss.hp), `ステージ${s}：ボスの体力がこわれない`);
+    }
+    if (s <= 45) assert.ok(w.done && w.done.cleared, `ステージ${s}：いちばん強くすればクリアできる`);
+    assert.ok(most < 600, `ステージ${s}：弾と敵が多くなりすぎない（${most}）`);
+  }
+  console.log('ステージ21〜120：エラーなし（45までは、いちばん強くすればクリアできる）');
+}
+
+// 17. 新しい野菜星人のとくちょう
+{
+  const make = (type, x, y) => {
+    const w = createWorld({ width: W, height: H, stage: 30, save: newSave(), seed: 1 });
+    w.mods = []; w.phase = 'boss'; // 群れを出さない
+    w.ally = {}; w.guardOn = false; w.player.fireT = 1e9; w.player.subT = [1e9, 1e9]; // 自分は撃たない
+    const def = ENEMY_TYPES[type];
+    const e = { id: 500, type, ai: def.ai, x, y, vx: 0, vy: 0, hp: 50, maxHp: 50, r: def.r, boss: false, t: 0, flash: 0, pattern: 'straight', wave: -1 };
+    w.enemies.push(e);
+    return { w, e };
+  };
+  // キュウリは仲間を回復する
+  {
+    const { w } = make('kyuri', 100, 200);
+    w.enemies.push({ id: 501, type: 'pepper', x: 150, y: 200, vx: 0, vy: 0, hp: 10, maxHp: 100, r: 15, boss: false, t: 0, flash: 0, pattern: 'straight', wave: -1 });
+    for (let i = 0; i < 60 * 3; i++) step(w, DT);
+    assert.ok(w.enemies.find((e) => e.id === 501).hp > 10, 'キュウリは仲間を回復する');
+  }
+  // ミニトマトは倒すと弾をばらまく
+  {
+    const { w, e } = make('minitomato', 100, 200);
+    w.bullets.push({ id: 9, x: e.x, y: e.y, vx: 0, vy: 0, r: 4, dmg: 999, attr: null });
+    step(w, DT);
+    assert.ok(w.ebullets.length >= 6, 'ミニトマトは爆発して弾をばらまく');
+  }
+  // エダマメは分かれる
+  {
+    const { w, e } = make('edamame', 100, 200);
+    w.bullets.push({ id: 9, x: e.x, y: e.y, vx: 0, vy: 0, r: 4, dmg: 999, attr: null });
+    step(w, DT);
+    assert.equal(w.enemies.filter((x) => x.type === 'edamame').length, 2, 'エダマメは2つの豆に分かれる');
+  }
+  // トウガラシは予告の線のあと撃つ
+  {
+    const { w } = make('togarashi', 100, 200);
+    let warned = false;
+    let shot = false;
+    for (let i = 0; i < 60 * 2; i++) {
+      step(w, DT);
+      if (w.beams.some((b) => b.thin)) warned = true;
+      if (w.ebullets.length && warned) shot = true;
+    }
+    assert.ok(warned && shot, 'トウガラシは予告の線のあと撃つ');
+  }
+  // モヤシは消えているあいだ弾が当たらない
+  {
+    const { w, e } = make('moyashi', 100, 200);
+    e.t = 1.5; // 消えている時間
+    w.bullets.push({ id: 9, x: e.x, y: e.y, vx: 0, vy: 0, r: 4, dmg: 999, attr: null });
+    step(w, DT);
+    assert.ok(!e.dead, '消えているモヤシには当たらない');
+  }
+  // グリーンピースの弾は壁ではね返る
+  {
+    const { w } = make('greenpea', 30, 200);
+    let bounced = false;
+    for (let i = 0; i < 60 * 4; i++) {
+      step(w, DT);
+      if (w.ebullets.some((b) => b.bouncy && b.bounce < 2)) bounced = true;
+    }
+    assert.ok(bounced, 'グリーンピースの弾は壁ではね返る');
+  }
+  console.log('新しい野菜星人6種類：OK');
+}
+
+// 18. ボスの特性
+{
+  const bossWorld = (traits) => {
+    const w = createWorld({ width: W, height: H, stage: 30, save: newSave(), seed: 1 });
+    w.mods = []; w.phase = 'boss'; w.enemies = []; w.queue = [];
+    w.ally = {}; w.guardOn = false; w.player.fireT = 1e9; w.player.subT = [1e9, 1e9]; // 自分は撃たない
+    const b = { id: 999, type: 'pepper', x: W / 2, y: 150, hp: 1000, maxHp: 1000, r: 52, boss: true, ready: true, def: BOSSES[0], t: 0, flash: 0, fireT: 99, atk: 0, vy: 0, traits, shT: 0, sumT: 0, guardT: 0 };
+    w.enemies.push(b);
+    w.boss = b;
+    return { w, b };
+  };
+  {
+    const { w, b } = bossWorld(['regen']);
+    b.hp = 500;
+    for (let i = 0; i < 60 * 3; i++) step(w, DT);
+    assert.ok(b.hp > 500, '再生：攻撃されていないと体力が回復する');
+    const hp = b.hp;
+    for (let i = 0; i < 60 * 2; i++) { w.bullets.push({ id: 100 + i, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 0.01, attr: null }); step(w, DT); }
+    assert.ok(b.hp <= hp, '再生：攻撃しつづけると回復しない');
+  }
+  {
+    const { w, b } = bossWorld(['phase2']);
+    w.bullets.push({ id: 9, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 5000, attr: null });
+    step(w, DT);
+    assert.ok(!b.dying && b.hp > 0 && w.phase === 'boss', '第二形態：1回は復活する');
+    w.bullets.push({ id: 10, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 5000, attr: null });
+    step(w, DT);
+    assert.ok(b.dying, '第二形態：2回目は倒れる');
+  }
+  {
+    const { w, b } = bossWorld(['armor']);
+    w.bullets.push({ id: 9, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 100, attr: null });
+    step(w, DT);
+    assert.ok(b.hp > 1000 - 100 * w.allyMul * 0.6, '装甲：ダメージが減る');
+  }
+  {
+    const { w, b } = bossWorld(['shield']);
+    b.shT = 6.5;
+    step(w, DT);
+    w.bullets.push({ id: 9, x: b.x, y: b.y, vx: 0, vy: 0, r: 4, dmg: 100, attr: null });
+    step(w, DT);
+    assert.equal(b.hp, 1000, 'バリア中は弾が効かない');
+  }
+  {
+    const { w } = bossWorld(['summon']);
+    for (let i = 0; i < 60 * 7; i++) step(w, DT);
+    assert.ok(w.enemies.length > 1, '召喚：子分が出る');
+  }
+  {
+    const w = createWorld({ width: W, height: H, stage: 53, save: newSave(), seed: 1 });
+    assert.ok(w.traits.includes('guards') && w.traits.includes('clone'), 'ステージ53のボスは鍋ぶたガードと分身を持つ');
+    w.phase = 'warning'; w.phaseT = 2.3; w.wave = 10;
+    step(w, DT);
+    assert.equal(w.enemies.filter((e) => e.guardOf).length, 3, '鍋ぶたガードが3枚');
+    assert.equal(w.enemies.filter((e) => e.decoy).length, 2, '分身が2体');
+  }
+  console.log('ボスの特性8種類：OK');
+}
+
+// 19. 味方スキル（ステージが上がると解放・レベルアップ）
+{
+  assert.deepEqual(allyOf(3), {}, 'ステージ3まではスキルなし');
+  assert.ok(allyOf(4).orbit === 1, 'ステージ4で回転おにぎり');
+  assert.ok(allyOf(40).orbit > allyOf(10).orbit, '先に進むとレベルが上がる');
+  assert.equal(Object.keys(allyOf(40)).length, ALLY.length, 'ステージ40で全部そろう');
+  const quiet = (stage) => {
+    const w = createWorld({ width: W, height: H, stage, save: newSave(), seed: 1 });
+    w.mods = []; w.phase = 'boss'; w.enemies = []; w.queue = [];
+    return w;
+  };
+  {
+    const w = quiet(10);
+    step(w, DT);
+    const o = orbPositions(w)[0];
+    w.ebullets.push({ id: 1, x: o.x, y: o.y, vx: 0, vy: 0, r: 6 });
+    step(w, DT);
+    assert.equal(w.ebullets.length, 0, '回転おにぎりは敵の弾を消す');
+  }
+  {
+    const w = quiet(10);
+    const hp = w.player.hp;
+    w.ebullets.push({ id: 1, x: w.player.x, y: w.player.y, vx: 0, vy: 0, r: 6 });
+    step(w, DT);
+    assert.equal(w.player.hp, hp, 'おこげバリアは1回防ぐ');
+    assert.ok(!w.guardOn, 'バリアは使うと消える');
+  }
+  {
+    const w = quiet(31);
+    w.guardOn = false;
+    w.player.hp = 1;
+    w.ebullets.push({ id: 1, x: w.player.x, y: w.player.y, vx: 0, vy: 0, r: 6 });
+    w.ebullets.push({ id: 2, x: 30, y: 30, vx: 0, vy: 0, r: 6 });
+    step(w, DT);
+    assert.ok(w.player.hp === 1 && w.phase !== 'dead' && w.ebullets.length === 0, '緊急おこげボムでやられずにすむ');
+  }
+  {
+    const w = quiet(23);
+    w.enemies.push({ id: 7, type: 'pepper', x: w.player.x, y: 200, vx: 0, vy: 0, hp: 1e6, maxHp: 1e6, r: 15, boss: false, t: 0, flash: 0, pattern: 'straight', wave: -1 });
+    w.laserT = 0;
+    for (let i = 0; i < 30; i++) step(w, DT);
+    assert.ok(w.enemies[0].hp < 1e6, '炊きあげレーザーが当たる');
+  }
+  {
+    const w = quiet(10);
+    w.guardOn = false;
+    w.ebullets.push({ id: 1, x: w.player.x, y: w.player.y, vx: 0, vy: 0, r: 6 });
+    step(w, DT);
+    assert.ok(w.bullets.some((b) => b.kind === 'revenge'), '反撃のいなほ：当たると弾をばらまく');
+  }
+  console.log('味方スキル：OK');
 }
 
 console.log('ゲームのテスト：全部OK');

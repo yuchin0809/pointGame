@@ -14,8 +14,9 @@ function warpSave(stage) {
   const s = {
     v: 1, coins: 0, best: 0, vib: true, ...base,
     maxStage: Math.max(stage, base.maxStage || 1), next: stage,
-    upg: { pow: 9, rapid: 6, hp: 3 },
-    crew: { ume: 10, shake: 10, tuna: 1, yukari: 1 },
+    // ロボットで遊んだとき、そのステージに着いたくらいの強さ
+    upg: stage >= 41 ? { pow: 22, rapid: 14, hp: 6 } : stage >= 21 ? { pow: 15, rapid: 10, hp: 5 } : { pow: 9, rapid: 6, hp: 3 },
+    crew: stage >= 21 ? { ume: 15, shake: 15, tuna: 1, yukari: 1 } : { ume: 10, shake: 10, tuna: 1, yukari: 1 },
     slots: ['ume', 'shake'],
   };
   window.localStorage.setItem(SAVE_KEY, JSON.stringify(s));
@@ -54,7 +55,16 @@ function TestApp() {
       setAdOpen({ reward: cb });
     },
   };
-  const warp = () => { warpSave(11); setFinished(null); setRound((r) => r + 1); };
+  const warp = (st) => { warpSave(st); setFinished(null); setRound((r) => r + 1); };
+  // テスト用のワープ（11：2周目のくせ ／ 21：激辛・ボスの特性 ／ 41：超激辛）
+  const warps = (
+    <View style={s.warpRow}>
+      <Text style={s.warpHead}>テスト用ワープ：</Text>
+      {[11, 21, 41].map((st) => (
+        <Pressable key={st} onPress={() => warp(st)}><Text style={s.warp}>ステージ{st}</Text></Pressable>
+      ))}
+    </View>
+  );
 
   return (
     <View style={s.phone}>
@@ -84,15 +94,13 @@ function TestApp() {
             <Pressable onPress={() => { window.localStorage.removeItem(SAVE_KEY); setFinished(null); setRound((r) => r + 1); }}>
               <Text style={s.reset}>セーブを消して最初から</Text>
             </Pressable>
-            <Pressable onPress={warp}>
-              <Text style={s.warp}>テスト用：ステージ11（2周目）へワープ</Text>
-            </Pressable>
+            {warps}
           </ScrollView>
         )}
       </View>
       <View style={s.banner}>
         <Text style={s.bannerText}>（ここにアプリの広告バナーが出る：テスト版なので広告なし）</Text>
-        <Pressable onPress={warp}><Text style={s.warp}>テスト用：ステージ11（2周目）へワープ</Text></Pressable>
+        {warps}
       </View>
       {adOpen && <FakeAd ad={adOpen} onClose={() => { setAdOpen(null); setTimeout(() => setAdReady(true), 1000); }} />}
     </View>
@@ -117,6 +125,8 @@ const s = StyleSheet.create({
   banner: { height: 60, marginTop: 16, backgroundColor: '#ddd', alignItems: 'center', justifyContent: 'center' },
   bannerText: { fontSize: 11, color: '#666' },
   warp: { color: '#06c', fontSize: 13, padding: 6 },
+  warpRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  warpHead: { color: '#555', fontSize: 12 },
   ad: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', gap: 12 },
   adText: { color: '#fff', fontSize: 22, fontWeight: '900' },
   adSec: { color: '#ffe14d', fontSize: 40, fontWeight: '900' },

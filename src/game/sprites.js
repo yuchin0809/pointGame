@@ -2,7 +2,7 @@
 // （新しい部品を入れなくていいように。あとで絵を描いたら assets/game/ に入れて差しかえてOK）
 import { memo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ATTR, CREW_BY_ID, MODS, LOOP, modOf, loopOf } from './data.js';
+import { ATTR, CREW_BY_ID, MODS, LOOP, TRAITS, ALLY, modsOf, loopOf, traitsOf, allyOf } from './data.js';
 
 const INK = '#1b1b1b';
 
@@ -89,6 +89,138 @@ function Face({ top, brow, sleepy, color = INK }) {
     </View>
   );
 }
+
+// ステージ11からの新しいボス・野菜星人の見た目（四角と丸だけで描く。大きさ 40x40）
+const B = (st) => <View style={[{ position: 'absolute' }, st]} />;
+const NEW_LOOKS = {
+  // 大根大将：白くて長い、上に緑の葉
+  daikon: () => (<>
+    {B({ left: 12, top: -6, width: 7, height: 14, borderRadius: 4, backgroundColor: '#3aa84a', transform: [{ rotate: '-15deg' }] })}
+    {B({ left: 21, top: -6, width: 7, height: 14, borderRadius: 4, backgroundColor: '#3aa84a', transform: [{ rotate: '15deg' }] })}
+    {B({ left: 8, top: 5, width: 24, height: 35, borderRadius: 12, backgroundColor: '#f7f7f2', borderWidth: 2, borderColor: '#b9b9aa' })}
+    <Face top={13} brow />
+  </>),
+  // ジャガイモ番長：茶色のでこぼこ、芽
+  jagaimo: () => (<>
+    {B({ left: 2, top: 6, width: 36, height: 30, borderRadius: 14, backgroundColor: '#c8a165', borderWidth: 2, borderColor: '#7d5a2c', transform: [{ rotate: '-8deg' }] })}
+    {B({ left: 7, top: 28, width: 4, height: 4, borderRadius: 2, backgroundColor: '#8a6532' })}
+    {B({ left: 30, top: 12, width: 4, height: 4, borderRadius: 2, backgroundColor: '#8a6532' })}
+    {B({ left: 18, top: 2, width: 5, height: 7, borderRadius: 3, backgroundColor: '#9ad15a' })}
+    <Face top={14} brow />
+  </>),
+  // キャベツ女王：黄緑の丸、葉の重なり
+  cabbage: () => (<>
+    {B({ left: 1, top: 3, width: 38, height: 35, borderRadius: 18, backgroundColor: '#a6e07a', borderWidth: 2, borderColor: '#5a9a35' })}
+    {B({ left: 6, top: 8, width: 28, height: 26, borderRadius: 14, borderWidth: 2, borderColor: '#78b84d' })}
+    {B({ left: 19, top: 6, width: 2, height: 28, backgroundColor: '#e8f7d5' })}
+    <Face top={15} />
+  </>),
+  // コーン砲台長：黄色のつぶつぶ、緑の皮
+  corn: () => (<>
+    {B({ left: 9, top: 2, width: 22, height: 36, borderRadius: 11, backgroundColor: '#ffd23f', borderWidth: 2, borderColor: '#c99a00' })}
+    {[[13, 6], [21, 6], [13, 30], [21, 30]].map(([x, y], i) => <View key={i} style={{ position: 'absolute', left: x, top: y, width: 5, height: 4, borderRadius: 2, backgroundColor: '#f0b400' }} />)}
+    {B({ left: 2, top: 18, width: 10, height: 22, borderTopRightRadius: 10, backgroundColor: '#5cb85c' })}
+    {B({ left: 28, top: 18, width: 10, height: 22, borderTopLeftRadius: 10, backgroundColor: '#5cb85c' })}
+    <Face top={14} brow />
+  </>),
+  // ニンニク魔王：白い玉、とがった頭、うす紫のすじ
+  garlic: () => (<>
+    {B({ left: 16, top: -2, width: 8, height: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: '#e9e2d0' })}
+    {B({ left: 2, top: 8, width: 36, height: 30, borderRadius: 15, backgroundColor: '#faf6ea', borderWidth: 2, borderColor: '#b8a98a' })}
+    {B({ left: 12, top: 10, width: 2, height: 26, backgroundColor: '#d8c6e8' })}
+    {B({ left: 26, top: 10, width: 2, height: 26, backgroundColor: '#d8c6e8' })}
+    <Face top={18} brow />
+  </>),
+  // オクラ忍者：緑の五角形っぽい星、黒いはちまき
+  okra: () => (<>
+    {B({ left: 4, top: 4, width: 32, height: 34, borderRadius: 8, backgroundColor: '#4caf50', borderWidth: 2, borderColor: '#2e7d32', transform: [{ rotate: '45deg' }] })}
+    {B({ left: 2, top: 13, width: 36, height: 6, backgroundColor: '#222' })}
+    {B({ left: 33, top: 12, width: 8, height: 4, backgroundColor: '#222', transform: [{ rotate: '25deg' }] })}
+    <Face top={13} brow color="#fff" />
+  </>),
+  // パプリカ姫：赤・黄・オレンジのまる、小さいティアラ
+  paprika: () => (<>
+    {B({ left: 2, top: 6, width: 18, height: 32, borderRadius: 9, backgroundColor: '#ff3b3b' })}
+    {B({ left: 11, top: 6, width: 18, height: 32, borderRadius: 9, backgroundColor: '#ff9f1c' })}
+    {B({ left: 20, top: 6, width: 18, height: 32, borderRadius: 9, backgroundColor: '#ffd23f' })}
+    {B({ left: 16, top: 0, width: 8, height: 8, borderRadius: 2, backgroundColor: '#2f9e44' })}
+    <Face top={16} />
+  </>),
+  // アスパラ騎士：細長い緑、とがった穂先、銀のよろい
+  asparagus: () => (<>
+    {B({ left: 14, top: -4, width: 12, height: 14, borderTopLeftRadius: 6, borderTopRightRadius: 6, backgroundColor: '#5e9b3a' })}
+    {B({ left: 12, top: 6, width: 16, height: 34, borderRadius: 6, backgroundColor: '#7cc251', borderWidth: 2, borderColor: '#4a7f2b' })}
+    {B({ left: 8, top: 26, width: 24, height: 8, borderRadius: 3, backgroundColor: '#cfd8dc', borderWidth: 1, borderColor: '#90a4ae' })}
+    <Face top={12} brow />
+  </>),
+  // ゴボウ仙人：こげ茶の細長い根、白いあごひげ
+  gobou: () => (<>
+    {B({ left: 13, top: 0, width: 14, height: 40, borderRadius: 7, backgroundColor: '#8d6e4f', borderWidth: 2, borderColor: '#5a4330' })}
+    {B({ left: 14, top: 24, width: 12, height: 14, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, backgroundColor: '#f5f5f5' })}
+    <Face top={12} sleepy color="#fff" />
+  </>),
+  // 白菜大帝：白い根元と緑の葉が重なる
+  hakusai: () => (<>
+    {B({ left: 3, top: 0, width: 34, height: 22, borderTopLeftRadius: 17, borderTopRightRadius: 17, backgroundColor: '#8bc34a', borderWidth: 2, borderColor: '#558b2f' })}
+    {B({ left: 5, top: 14, width: 30, height: 26, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, backgroundColor: '#fbfbf2', borderWidth: 2, borderColor: '#c5c5b0' })}
+    {B({ left: 19, top: 16, width: 2, height: 22, backgroundColor: '#e0e0cc' })}
+    <Face top={18} brow />
+  </>),
+  // キュウリ星人（回復役）：細長い緑、白い十字
+  kyuri: () => (<>
+    {B({ left: 10, top: 1, width: 20, height: 38, borderRadius: 10, backgroundColor: '#2e8b57', borderWidth: 2, borderColor: '#1b5e3a' })}
+    {B({ left: 17, top: 26, width: 6, height: 10, backgroundColor: '#fff' })}
+    {B({ left: 15, top: 28, width: 10, height: 6, backgroundColor: '#fff' })}
+    <Face top={10} />
+  </>),
+  // ミニトマト星人（倒すと爆発）：小さい赤、導火線
+  minitomato: () => (<>
+    {B({ left: 7, top: 9, width: 26, height: 26, borderRadius: 13, backgroundColor: '#ff3b30', borderWidth: 2, borderColor: '#a3140c' })}
+    {B({ left: 19, top: 1, width: 2, height: 9, backgroundColor: '#5d4037' })}
+    {B({ left: 17, top: -2, width: 6, height: 6, borderRadius: 3, backgroundColor: '#ffb300' })}
+    <Face top={15} brow />
+  </>),
+  // エダマメ星人（分かれる）：緑のさや、豆が3つ
+  edamame: () => (<>
+    {B({ left: 2, top: 10, width: 36, height: 20, borderRadius: 10, backgroundColor: '#7cb342', borderWidth: 2, borderColor: '#4f7a28' })}
+    {[6, 16, 26].map((x, i) => <View key={i} style={{ position: 'absolute', left: x, top: 14, width: 9, height: 12, borderRadius: 5, backgroundColor: '#9ccc65' }} />)}
+    <Face top={13} />
+  </>),
+  // トウガラシ星人（ねらい撃ち）：まっ赤で細くとがる
+  togarashi: () => (<>
+    {B({ left: 16, top: 0, width: 8, height: 6, borderRadius: 2, backgroundColor: '#2f9e44' })}
+    {B({ left: 11, top: 4, width: 18, height: 34, borderTopLeftRadius: 9, borderTopRightRadius: 9, borderBottomLeftRadius: 2, borderBottomRightRadius: 16, backgroundColor: '#e53935', borderWidth: 2, borderColor: '#8e0000' })}
+    <Face top={10} brow />
+  </>),
+  // モヤシ星人（消える）：白くてひょろひょろ
+  moyashi: () => (<>
+    {B({ left: 17, top: 6, width: 6, height: 34, borderRadius: 3, backgroundColor: '#fffde7' })}
+    {B({ left: 11, top: 0, width: 18, height: 14, borderRadius: 9, backgroundColor: '#fff59d', borderWidth: 1, borderColor: '#c0b65a' })}
+    <Face top={2} sleepy />
+  </>),
+  // グリーンピース星人（はね返る弾）：まるい豆が3つ並ぶ
+  greenpea: () => (<>
+    {[[2, 12], [14, 8], [26, 12]].map(([x, y], i) => <View key={i} style={{ position: 'absolute', left: x, top: y, width: 13, height: 13, borderRadius: 7, backgroundColor: '#66bb6a', borderWidth: 1.5, borderColor: '#2e7d32' }} />)}
+    <Face top={22} />
+  </>),
+  // 鍋ぶたガード（ボスの特性）：灰色のふた、上に取っ手
+  guard: () => (<>
+    {B({ left: 2, top: 12, width: 36, height: 18, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 4, borderBottomRightRadius: 4, backgroundColor: '#b0bec5', borderWidth: 2, borderColor: '#607d8b' })}
+    {B({ left: 15, top: 6, width: 10, height: 7, borderRadius: 3, backgroundColor: '#455a64' })}
+  </>),
+};
+
+// ふりかけドローン（味方スキル）：小さいふりかけの容器にプロペラ
+export const Drone = memo(function Drone({ t }) {
+  return (
+    <View style={{ width: 24, height: 26 }}>
+      <View style={{ position: 'absolute', left: 2, top: 0, width: 20, height: 3, borderRadius: 2, backgroundColor: '#ddd', transform: [{ scaleX: Math.abs(Math.cos(t * 30)) }] }} />
+      <View style={{ position: 'absolute', left: 4, top: 5, width: 16, height: 20, borderRadius: 4, backgroundColor: '#ffe600', borderWidth: 2, borderColor: '#b8a000', alignItems: 'center' }}>
+        <Text style={{ fontSize: 9, fontWeight: '900', color: '#5d4037' }}>ふ</Text>
+      </View>
+    </View>
+  );
+});
 
 export const Veggie = memo(function Veggie({ type, boss }) {
   let body;
@@ -188,6 +320,8 @@ export const Veggie = memo(function Veggie({ type, boss }) {
         <Face top={16} sleepy color="#fff" />
       </>
     );
+  } else if (NEW_LOOKS[type]) {
+    body = NEW_LOOKS[type]();
   } else if (type === 'kabocha') {
     // カボチャ星人（ステージ11から）：横に広いオレンジ、たてのスジとヘタ。固いけどコメざくざく
     body = (
@@ -329,20 +463,35 @@ export const Item = memo(function Item({ kind }) {
 });
 
 // 味（属性）の小さい札
-// ステージ11からの「何周目か」と「ステージのくせ」の札（格納庫・つづけて出撃の画面で使う）
+// ステージ11からの「何周目か」「ステージのくせ」「ボスの特性」と、そのステージの「味方スキル」の札（格納庫・つづけて出撃の画面で使う）
 export function StageTags({ stage }) {
-  const m = modOf(stage);
+  const mods = modsOf(stage);
   const loop = LOOP[Math.min(loopOf(stage), LOOP.length - 1)];
-  if (!m && !loop) return null;
-  const mod = m && MODS[m];
+  const traits = traitsOf(stage);
+  const ally = allyOf(stage);
+  const next = ALLY.find((a) => a.unlock > stage);
+  const skills = ALLY.filter((a) => ally[a.id]);
   return (
     <View style={{ gap: 3 }}>
       {loop && <Text style={[tg.loop, { backgroundColor: loop.aura === 'rainbow' ? '#ff4fd8' : loop.aura }]}>{loop.label}：ボスが「{loop.prefix}」になって 新しい技をおぼえた！</Text>}
-      {mod && (
-        <Text style={[tg.mod, { borderColor: mod.color }]}>
-          <Text style={{ color: mod.color, fontWeight: '900' }}>くせ：{mod.name}　</Text>
-          {mod.text}
+      {mods.map((k) => (
+        <Text key={k} style={[tg.mod, { borderColor: MODS[k].color }]}>
+          <Text style={{ color: MODS[k].color, fontWeight: '900' }}>くせ：{MODS[k].name}　</Text>
+          {MODS[k].text}
         </Text>
+      ))}
+      {traits.length > 0 && (
+        <View style={tg.row}>
+          <Text style={tg.head}>ボスの特性 </Text>
+          {traits.map((t) => <Text key={t} style={[tg.chip, { borderColor: TRAITS[t].color, color: TRAITS[t].color }]}>{TRAITS[t].name}</Text>)}
+        </View>
+      )}
+      {(skills.length > 0 || next) && (
+        <View style={tg.row}>
+          <Text style={tg.head}>味方スキル </Text>
+          {skills.map((a) => <Text key={a.id} style={[tg.chip, tg.ally]}>{a.name} Lv{ally[a.id]}</Text>)}
+          {next && <Text style={tg.next}>（ステージ{next.unlock}で「{next.name}」）</Text>}
+        </View>
       )}
     </View>
   );
@@ -350,6 +499,11 @@ export function StageTags({ stage }) {
 const tg = StyleSheet.create({
   loop: { color: '#fff', fontSize: 11, fontWeight: '900', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', alignSelf: 'flex-start' },
   mod: { color: '#fff', fontSize: 12, fontWeight: '700', borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3, backgroundColor: '#00000044' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 3 },
+  head: { color: '#ddd', fontSize: 11, fontWeight: '800' },
+  chip: { fontSize: 10, fontWeight: '900', borderWidth: 1, borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1, overflow: 'hidden' },
+  ally: { color: '#7dffb3', borderColor: '#7dffb3' },
+  next: { color: '#aaa', fontSize: 10 },
 });
 
 export function AttrChip({ attr, small }) {
