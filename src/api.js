@@ -6,7 +6,7 @@ import { newId } from './exchange';
 import { load, save, loadCreds, saveCreds } from './store';
 
 // サーバーを公開したら、そのURLを入れる（README「サーバーの準備」）。例：'https://pointgame-api.xxxx.workers.dev'
-export const SERVER = '';
+export const SERVER = 'https://pointgame.pages.dev';
 
 const LOCAL_REWARD = { video: addVideo, double: doubleGame, loginX2: doubleLogin };
 let cur = null; // いまのポイント（最新）

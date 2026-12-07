@@ -1,0 +1,13 @@
+# Cloudflare Pages として公開する設定（URLが「pointgame〇〇.pages.dev」になり、アカウントのメール名が出ない）
+# 公開：cd server/pages → npx wrangler pages deploy
+name = "pointgame"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-01"
+
+[vars]
+ADMOB_PUB_ID = "pub-6639952047790382"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pointgame"
+database_id = "7edd2b87-f1e8-40cf-8937-7db3f77a8754"

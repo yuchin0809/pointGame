@@ -216,20 +216,25 @@ iPhoneと同じ大きさのわくでアプリ全体が出る（広告は灰色�
 
 ## 10. サーバーの準備（1回だけ・無料）
 
-サーバーは Cloudflare Workers（無料プラン・クレジットカードなし）で動かす。アカウントは親といっしょに作る。
+サーバーは Cloudflare Pages（無料プラン・クレジットカードなし）で動かす。URLは **https://pointgame.pages.dev** （公開ずみ）。
+設定は `server/pages/wrangler.toml`、中身は `server/src/`（`server/pages/public/_worker.js` がそれを読みこむ）。
 
 ```
 cd server
 node test.js                                  # テスト（server: OK と出ればOK）
-npx wrangler login                            # ブラウザでCloudflareにログイン
-npx wrangler d1 create pointgame              # 出てきた database_id を wrangler.toml に貼る
-npx wrangler d1 execute pointgame --remote --file=schema.sql
-npx wrangler secret put ADMIN_KEY             # 管理画面のパスワード（長くする。第二の脳やGitHubには書かない）
-npx wrangler deploy                           # https://pointgame-api.〇〇.workers.dev が出る
+cd pages
+npx wrangler@4.171.0 login                    # はじめてのパソコンだけ
+npx wrangler@4.171.0 pages secret put ADMIN_KEY --project-name pointgame   # 管理画面のパスワード（長くする。第二の脳やGitHubには書かない）
+npx wrangler@4.171.0 pages deploy --branch main   # 中身を変えたら毎回これで公開
 ```
 
+はじめて作ったときだけやったこと（もうやらなくていい）：`d1 create pointgame` → `d1 execute pointgame --remote --file=../schema.sql` → `pages project create pointgame --production-branch main --force`。
+※ Workers（`〇〇.workers.dev`）にしなかったのは、URLにアカウント名（メールの名前）が出てしまうから。
+
+管理画面：https://pointgame.pages.dev/admin （名前はなんでもいい、パスワードは ADMIN_KEY）
+
 公開したら：
-1. 出てきたURLを `src/api.js` の `SERVER` に入れる
+1. ~~URLを `src/api.js` の `SERVER` に入れる~~（済み）
 2. AdMob → 動画広告4つ（動画でポイント・結果ポイント2倍・ログボ2倍・ゲームコンティニュー）→「サーバーサイド認証」に `URL/ssv` を入れる
 3. App Store Connect：プライバシーポリシーのURLに `URL/privacy`、Webサイトに `URL`（app-ads.txt が `URL/app-ads.txt` にある）
 4. AdMobの「アプリの設定」にも、プライバシーポリシーのURLを入れる

@@ -36,12 +36,11 @@ await esbuild.build({
       b.onResolve({ filter: /src[\/]game[\/]Game(\.js)?$/ }, (a) => (a.importer.endsWith('App.js') ? { path: stub('game.js') } : undefined));
     },
   }, {
-    // node server.js から作るときだけ：アプリを「サーバーあり」にする（同じ場所のサーバーを使う）
+    // 確認版は本番サーバーを使わない。node server.js から作るときだけ、手元のサーバーを使う
     name: 'with-server',
     setup(b) {
-      if (!process.env.PREVIEW_SERVER) return;
       b.onLoad({ filter: /src[\\/]api\.js$/ }, async (a) => ({ // Windowsの「\」とMacの「/」の両方
-        contents: (await import('node:fs')).readFileSync(a.path, 'utf8').replace("export const SERVER = '';", `export const SERVER = '${process.env.PREVIEW_SERVER}';`),
+        contents: (await import('node:fs')).readFileSync(a.path, 'utf8').replace(/^export const SERVER = .*$/m, `export const SERVER = '${process.env.PREVIEW_SERVER || ''}';`),
         loader: 'jsx',
       }));
     },
