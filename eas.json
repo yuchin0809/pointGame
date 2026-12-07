@@ -6,9 +6,22 @@
   "build": {
     "production": {
       "autoIncrement": true
+    },
+    "testflight": {
+      "extends": "production",
+      "env": {
+        "EXPO_PUBLIC_TEST_ADS": "1"
+      }
     }
   },
   "submit": {
-    "production": { "ios": { "ascAppId": "6844015125" } }
+    "production": {
+      "ios": {
+        "ascAppId": "6844015125"
+      }
+    },
+    "testflight": {
+      "extends": "production"
+    }
   }
 }

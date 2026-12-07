@@ -6,7 +6,9 @@ const PROD = { banner: 'ca-app-pub-6639952047790382/6141523359', rect: 'ca-app-p
 const TEST = { banner: TestIds.BANNER, rect: TestIds.BANNER, rewarded: TestIds.REWARDED, interstitial: TestIds.INTERSTITIAL,
   double: TestIds.REWARDED, loginX2: TestIds.REWARDED, cont: TestIds.REWARDED };
 
-export const AD = !__DEV__ && Object.values(PROD).every(Boolean) ? PROD : TEST;
+// TestFlight用（eas.json の testflight）：本物の広告は自分で押すと違反になるので、テスト広告にする
+export const TEST_ADS = process.env.EXPO_PUBLIC_TEST_ADS === '1';
+export const AD = !__DEV__ && !TEST_ADS && Object.values(PROD).every(Boolean) ? PROD : TEST;
 
 // 追跡の許可(ATT)を聞かずに出すため、ユーザーに合わせない広告だけにする
 export const REQ = { requestNonPersonalizedAdsOnly: true };
