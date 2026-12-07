@@ -112,7 +112,7 @@ function isAdmin(req, key) {
   const h = req.headers.get('authorization') || '';
   return !!key && h.startsWith('Basic ') && atob(h.slice(6)).split(':').slice(1).join(':') === key;
 }
-const askLogin = () => new Response('login', { status: 401, headers: { 'www-authenticate': 'Basic realm="PointGame admin"' } });
+const askLogin = () => new Response('パスワードが必要です。ChromeやSafariで開くと、入力する窓が出ます。', { status: 401, headers: { 'www-authenticate': 'Basic realm="PointGame admin"', 'content-type': 'text/plain; charset=utf-8' } });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 async function admin(req, opts) {
