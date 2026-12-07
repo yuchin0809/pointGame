@@ -74,12 +74,12 @@ export default function App() {
             <View style={styles.center}>
               <Text style={styles.label}>いまのポイント</Text>
               <Text style={styles.points}>{s.points}pt</Text>
-              <Text style={styles.sub}>= {s.points / 10}円分 ・ {s.streak}日連続ログイン中</Text>
+              <Text style={styles.sub}>= {s.points / RULES.ptPerYen}円分 ・ {s.streak}日連続ログイン中</Text>
               {!!msg && <Text style={styles.msg}>{msg}</Text>}
               <Pressable style={styles.btn} onPress={() => setScreen('game')}>
                 <Text style={styles.btnText}>ゲームで遊ぶ</Text>
               </Pressable>
-              <Text style={styles.note}>{RULES.minExchangePt}pt（{RULES.minExchangePt / 10}円分）から交換できるよ（準備中）</Text>
+              <Text style={styles.note}>{RULES.minExchangePt}pt（{RULES.minExchangePt / RULES.ptPerYen}円分）から交換できるよ（準備中）</Text>
             </View>
           )}
 

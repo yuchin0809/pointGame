@@ -1,12 +1,13 @@
-// ポイントのルール。10pt = 1円
+// ポイントのルール。100pt = 1円（数字が大きいほうが、たまってる感じがするため）
 export const RULES = {
-  loginPt: 1,
+  ptPerYen: 100,
+  loginPt: 10,
   streakDays: 7, // 7日連続ごとにボーナス
-  streakBonusPt: 10,
-  gamePt: 1,
-  videoPt: 5,
+  streakBonusPt: 100,
+  gamePt: 10,
+  videoPt: 50,
   videoPerDay: 10,
-  minExchangePt: 5000, // 500円分から交換
+  minExchangePt: 50000, // 500円分から交換
   expireDays: 180, // 最後に使った日から
 };
 
@@ -25,7 +26,7 @@ function touch(s, today) {
   return { ...s, points: expired ? 0 : s.points, lastActive: today };
 }
 
-// shortcut: 端末の日付を信じている（日付をずらすとログボを多くもらえる）。1日0.1円分で交換は手作業承認なので今は許容、サーバーを入れたらサーバーの日付にする
+// shortcut: 端末の日付を信じている（日付をずらすとログボを多くもらえる）。1日0.1円分（10pt）で交換は手作業承認なので今は許容、サーバーを入れたらサーバーの日付にする
 export function login(prev, today) {
   const s = touch(prev, today);
   if (s.lastLogin === today) return { state: s, gained: 0 };

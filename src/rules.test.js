@@ -4,14 +4,14 @@ import { RULES, emptyState, login, addGame, addVideo, videosLeft } from './rules
 
 // ログボ：同じ日は1回だけ
 let r = login(emptyState(), '2026-12-01');
-assert.equal(r.gained, 1);
+assert.equal(r.gained, RULES.loginPt);
 assert.equal(login(r.state, '2026-12-01').gained, 0);
 
 // 7日連続でボーナス
 let s = emptyState();
 for (let d = 1; d <= 7; d++) s = login(s, `2026-12-0${d}`).state;
 assert.equal(s.streak, 7);
-assert.equal(s.points, 7 + RULES.streakBonusPt);
+assert.equal(s.points, 7 * RULES.loginPt + RULES.streakBonusPt);
 
 // 1日あけたら連続はリセット（月またぎも連続として数える）
 assert.equal(login(s, '2026-12-09').state.streak, 1);
@@ -26,7 +26,7 @@ assert.equal(videosLeft(s, '2026-12-02'), RULES.videoPerDay);
 
 // 180日使わないとポイントが消える
 s = { ...emptyState(), points: 999, lastActive: '2026-01-01' };
-assert.equal(addGame(s, '2026-06-30').state.points, 999 + 1); // 180日目はセーフ
-assert.equal(addGame(s, '2026-07-01').state.points, 1);
+assert.equal(addGame(s, '2026-06-30').state.points, 999 + RULES.gamePt); // 180日目はセーフ
+assert.equal(addGame(s, '2026-07-01').state.points, RULES.gamePt);
 
 console.log('rules: OK');
