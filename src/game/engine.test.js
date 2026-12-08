@@ -225,12 +225,14 @@ function quietWorld() {
   assert.equal(after.maxStage, 2);
   assert.equal(applyResult(after, { ...r, stage: 2, cleared: false }).next, null, '負けたら格納庫から');
 
-  // info は仕様書3章の形（title・sub・lines[{label, value}]・note）
+  // info は仕様書3章の形（title・sub・lines[{label, value}]・note）＋ cleared（クリアしたかどうか）
   const info = resultInfo(r, before, after);
   assert.equal(typeof info.title, 'string');
   assert.equal(typeof info.sub, 'string');
   assert.ok(info.lines.length > 0 && info.lines.every((l) => typeof l.label === 'string' && typeof l.value === 'string'));
   assert.ok(info.note.includes('ステージ2'), 'つぎのステージを案内する');
+  assert.equal(info.cleared, true, 'クリアしたら cleared は true');
+  assert.equal(resultInfo({ ...r, cleared: false, bonus: 0, ndBonus: 0 }, before, after).cleared, false, '負けたら cleared は false');
   assert.ok(info.lines.some((l) => l.value.includes('新記録')), '新記録を出す');
 }
 

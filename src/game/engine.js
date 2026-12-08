@@ -1769,6 +1769,7 @@ export function resultInfo(r, before, after) {
     ? `${unlocked ? `ステージ${r.stage + 1}に行けるようになった！` : `つぎは ステージ${r.stage + 1}！`}\n${newSkill ? `格納庫で 味方スキル「${newSkill.name}」が買えるようになった！\n` : ''}下のボタンから そのまま出撃できるよ`
     : 'ヒント：コメで炊飯器や隊員を強化しよう。ボスの弱点の味の隊員を乗せると楽になるよ';
   return {
+    cleared: !!r.cleared, // クリアしたら true（アプリが「つぎへ」「もう1回」を見分けるのに使う。2026-12-08 ゆうたから）
     title: r.cleared ? 'ほかほか！' : '保温モード…',
     sub: `ステージ${r.stage} ${r.cleared ? 'クリア' : 'しっぱい'}`,
     lines,
