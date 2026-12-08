@@ -26,7 +26,8 @@
           "iosAppId": "ca-app-pub-6639952047790382~8127016303"
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      ["expo-audio", { "microphonePermission": false, "enableBackgroundPlayback": false }]
     ],
     "extra": {
       "eas": {
