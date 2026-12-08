@@ -277,7 +277,7 @@ kokoro（スロットの演出の試作）から、**演出の考え方だけ**�
   - ザコを一気に倒しても うるさくならないように、同じ音は少しあけて鳴らす。1コマで鳴らすのは大事な順に3つまで
 - 格納庫で「振動」「効果音」「BGM」を それぞれ ON/OFF できる
 - しくみ：engine が `w.sndQ` に音の名前を入れる → `Play.js` が取り出して `sound.js` へ → `./audio`（ブラウザは `audio.web.js`、iPhone は `audio.native.js`）が鳴らす
-- **iPhone はまだ音なし**：音を出す部品 `expo-audio` が package.json に入っていないため（package.json はゆうたの担当）。ゆうたが `npx expo install expo-audio` で入れたら、`audio.native.js` の1行を入れかえるだけで鳴る（中身は `audio.expo.js` に書いてある）。それまでは音のファイルも読みこまないので、アプリは重くならない
+- **iPhone も鳴る**：音の部品 `expo-audio` をゆうたが入れてくれた（2026-12-08）。`audio.native.js` から `audio.expo.js` を使う。もし音のせいでアプリが動かなくなったら、`audio.native.js` を `export const createBackend = () => null;` にすれば音なしにもどせる
 - iPhone のマナーモード（消音）のときは鳴らない。ほかのアプリの音楽は止めない（いっしょに鳴る）
 - ブラウザ版は、画面を1回さわってから鳴る（ブラウザの決まり）
 
@@ -301,7 +301,7 @@ kokoro（スロットの演出の試作）から、**演出の考え方だけ**�
 | `Play.js` | プレイ画面（絵をかく・指の操作・演出とビームを描く・動画でコンティニューのボタン） |
 | `haptics.js` | 振動（できごとごとのふるえ方） |
 | `sound.js` | 音を鳴らす係（効果音の間引き・BGMの切りかえ・ON/OFF） |
-| `audio.web.js` `audio.native.js` `audio.expo.js` | 本当に音を出すところ（ブラウザ用・iPhone用（いまは音なし）・iPhone用（expo-audio が入ったら使う）） |
+| `audio.web.js` `audio.native.js` `audio.expo.js` | 本当に音を出すところ（ブラウザ用・iPhone の入口・iPhone の中身（expo-audio）） |
 | `soundFiles.js` | 音のファイルの一覧 |
 | `tools/make_sounds.py` | 効果音とBGMを作るプログラム |
 | `assets/game/sound/` | 効果音とBGM（wav） |
@@ -316,8 +316,8 @@ kokoro（スロットの演出の試作）から、**演出の考え方だけ**�
 ## 仕様書のルールとの関係
 
 - ゲームの中に広告は入れていない。ポイントの処理もしていない（`onFinish(score)` を呼ぶだけ）
-- `onFinish(score, info)` はゲームが終わったらすぐ**1回だけ**呼ぶ。score は0以上の整数。info は仕様書3章の形（テストで確認）
+- `onFinish(score, info)` はゲームが終わったらすぐ**1回だけ**呼ぶ。score は0以上の整数。info は仕様書3章の形（テストで確認）。そのほかに `cleared`（クリアしたら `true`、負けたら `false`）も入れている。アプリの結果画面が「つぎへ」「もう1回」を見分けるため（2026-12-08 ゆうたから頼まれて追加）
 - 格納庫には「出撃しないでもどる」ボタンを置いていない（遊ばずにポイントだけもらえないように）
 - 自動出撃は「クリアした直後に、アプリの結果画面のボタンを押したとき」だけ。ゲームの中でステージをつなげて遊ばせない（1ステージごとに onFinish を呼ぶ）ので、放置でポイントがたまることはない（ポイントはアプリの結果画面のボタンを押さないと進まない）
-- 使っている部品は `react` `react-native`（振動の `Vibration` もこの中）`expo-secure-store`（package.json に入っているもの）だけ。音の `expo-audio` は、ゆうたに入れてもらってから使う（それまでは `audio.expo.js` をどこからも読みこまない）
+- 使っている部品は `react` `react-native`（振動の `Vibration` もこの中）`expo-secure-store` `expo-audio`（音。2026-12-08 ゆうたが入れてくれた）（package.json に入っているもの）だけ
 - 大事なボタンは画面の下のほうに置いていない（下に広告バナーが出るため）

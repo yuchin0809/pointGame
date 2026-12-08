@@ -1,6 +1,6 @@
 // 音（効果音とBGM）を鳴らす係。ゲームの中からは、ここの関数だけを呼ぶ
 // ・本当に音を出すのは ./audio（ブラウザは audio.web.js、iPhone は audio.native.js）
-// ・iPhone は音の部品（expo-audio）が入るまで音なし（audio.native.js を見てね）。音がなくてもゲームはふつうに動く
+// ・iPhone は音の部品 expo-audio で鳴らす（audio.native.js → audio.expo.js）。音を出せなくてもゲームはふつうに動く
 // ・iPhone のマナーモード（消音）のときは鳴らない（ゲームの音は、消音スイッチに合わせるのがふつう）
 import { createBackend } from './audio';
 

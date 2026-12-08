@@ -1,6 +1,5 @@
 // 音のファイルの一覧（assets/game/sound/ の中。src/game/tools/make_sounds.py で作った音）
-// ※ このファイルを読みこむのは、音を鳴らす部分（audio.web.js・audio.expo.js）だけ。
-//   iPhone で音の部品（expo-audio）がまだないあいだは読みこまれないので、アプリが重くならない
+// ※ このファイルを読みこむのは、音を鳴らす部分（audio.web.js・audio.expo.js）だけ
 import pop from '../../assets/game/sound/pop.wav';
 import coin from '../../assets/game/sound/coin.wav';
 import item from '../../assets/game/sound/item.wav';
