@@ -1,6 +1,6 @@
 // ブラウザ版テストの入口。アプリ（App.js）の代わりに Game を表示する
 // ・広告やポイントはない（下の灰色の帯は「ここに広告バナーが出る」という目印）
-// ・onFinish(score, info) が呼ばれたら、アプリの結果画面のまねをして出し、「もう1回あそぶ」できるようにする
+// ・onFinish(score, info) が呼ばれたら、アプリの結果画面のまねをして出し、次のステージへ（負けたら もう1回）遊べるようにする
 // ・continueAd（コンティニュー用の動画）は、にせものの「動画」を3秒見せる。途中で閉じると復活しない（本物と同じ）
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,6 +9,11 @@ import Game from '../Game.js';
 
 const SAVE_KEY = 'game_save_v1';
 // テスト用：ステージ11（2周目）からすぐ遊べるように、そこまで進んだくらいの強さのセーブを作る
+// クリアした直後は、セーブに「次のステージ」が入っている（ボタンの文字を変えるため）
+function nextStage() {
+  try { return (JSON.parse(window.localStorage.getItem(SAVE_KEY) || 'null') || {}).next || null; } catch { return null; }
+}
+
 function warpSave(stage) {
   const base = JSON.parse(window.localStorage.getItem(SAVE_KEY) || 'null') || {};
   const s = {
@@ -92,7 +97,7 @@ function TestApp() {
             )}
             {!!finished.info?.note && <Text style={s.note}>{finished.info.note}</Text>}
             <Pressable style={s.btn} onPress={() => { setFinished(null); setRound((r) => r + 1); }}>
-              <Text style={s.btnText}>もう1回あそぶ</Text>
+              <Text style={s.btnText}>{nextStage() ? `次のステージへ（ステージ${nextStage()}）` : 'もう1回あそぶ'}</Text>
             </Pressable>
             <Pressable onPress={() => { window.localStorage.removeItem(SAVE_KEY); setFinished(null); setRound((r) => r + 1); }}>
               <Text style={s.reset}>セーブを消して最初から</Text>

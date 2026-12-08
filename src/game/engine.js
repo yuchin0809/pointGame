@@ -1755,7 +1755,7 @@ export function resultInfo(r, before, after) {
   // ステージを進めたことで、格納庫で新しく買えるようになった味方スキル
   const newSkill = unlocked ? ALLY.find((a) => a.unlock > before.maxStage && a.unlock <= after.maxStage) : null;
   const note = r.cleared
-    ? `${unlocked ? `ステージ${r.stage + 1}に行けるようになった！\n` : ''}${newSkill ? `格納庫で 味方スキル「${newSkill.name}」が買えるようになった！\n` : ''}「もう1回あそぶ」で ステージ${r.stage + 1}へ そのまま出撃！`
+    ? `${unlocked ? `ステージ${r.stage + 1}に行けるようになった！` : `つぎは ステージ${r.stage + 1}！`}\n${newSkill ? `格納庫で 味方スキル「${newSkill.name}」が買えるようになった！\n` : ''}下のボタンから そのまま出撃できるよ`
     : 'ヒント：コメで炊飯器や隊員を強化しよう。ボスの弱点の味の隊員を乗せると楽になるよ';
   return {
     title: r.cleared ? 'ほかほか！' : '保温モード…',
