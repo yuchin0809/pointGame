@@ -138,6 +138,7 @@ export function createWorld({ width, height, stage, save, seed = Date.now() }) {
     dark: 0, // 暗転のこさ
     darkTarget: 0,
     buzzQ: [], // 振動のお願い（Play.js が取り出してふるわせる）
+    sndQ: [], // 音のお願い（Play.js が取り出して sound.js で鳴らす）
     chainT: 0, // 連鎖爆発の間かく
     fireworkT: 0,
     rainT: 0,
@@ -162,8 +163,14 @@ function slowmo(w, secs, rate) {
   w.slowRate = rate;
 }
 // 振動のお願い。kind で振動のしかたが変わる（haptics.js）
+// 振動（と、同じ名前の効果音）のお願い。ボス撃破・RUSH などは、ふるえるときに音も鳴る
 function buzz(w, kind) {
   w.buzzQ.push(kind);
+  w.sndQ.push(kind);
+}
+// 効果音だけのお願い（ザコを倒した・コメを拾った など）
+function sound(w, name) {
+  w.sndQ.push(name);
 }
 // 紙ふぶき・火花・吸いこまれる光
 function burst(w, kind, x, y, n, power = 1, hue = null) {
@@ -1028,6 +1035,7 @@ function addCombo(w, e) {
 function killEnemy(w, e) {
   e.dead = true;
   w.kills += 1;
+  sound(w, 'pop');
   const v = coinValue(w.stage) * (w.rushLevel > 0 ? RUSH.coinMul : 1) * w.coinMul * (e.elite ? ELITE.coins : 1);
   addCombo(w, e);
   // ミニトマト：倒すと弾をばらまく ／ エダマメ：小さい豆に分かれる
@@ -1654,6 +1662,7 @@ export function step(w, rdt) {
     if (d < 26 && w.phase !== 'dead') {
       c.gone = true;
       w.coinsGot += c.value;
+      sound(w, 'coin');
       if (c.value > coinValue(w.stage) && w.phase !== 'clear') addFx(w, { kind: 'num', x: c.x, y: c.y - 10, vy: -70, life: 0.45, text: `+${c.value}`, color: '#ffd23f', small: true });
     }
     else if (c.y > H + 20) c.gone = true;
@@ -1662,6 +1671,7 @@ export function step(w, rdt) {
     it.y += it.vy * dt;
     if (Math.hypot(p.x - it.x, p.y - it.y) < 34 && w.phase !== 'dead') {
       it.gone = true;
+      sound(w, 'item');
       if (it.kind === 'furikake') {
         p.power = 8;
         popText(w, p.x, p.y - 50, 'ふりかけパワー！', { life: 1, color: '#ffe600' });
@@ -1690,6 +1700,7 @@ export function revive(w) {
   w.continued = true;
   w.waiting = false;
   w.adOpen = false;
+  sound(w, 'revive');
   w.phase = w.deadFrom.phase;
   w.phaseT = w.deadFrom.phaseT;
   p.hp = w.stats.maxHp;
@@ -1755,7 +1766,7 @@ export function resultInfo(r, before, after) {
   // ステージを進めたことで、格納庫で新しく買えるようになった味方スキル
   const newSkill = unlocked ? ALLY.find((a) => a.unlock > before.maxStage && a.unlock <= after.maxStage) : null;
   const note = r.cleared
-    ? `${unlocked ? `ステージ${r.stage + 1}に行けるようになった！\n` : ''}${newSkill ? `格納庫で 味方スキル「${newSkill.name}」が買えるようになった！\n` : ''}「もう1回あそぶ」で ステージ${r.stage + 1}へ そのまま出撃！`
+    ? `${unlocked ? `ステージ${r.stage + 1}に行けるようになった！` : `つぎは ステージ${r.stage + 1}！`}\n${newSkill ? `格納庫で 味方スキル「${newSkill.name}」が買えるようになった！\n` : ''}下のボタンから そのまま出撃できるよ`
     : 'ヒント：コメで炊飯器や隊員を強化しよう。ボスの弱点の味の隊員を乗せると楽になるよ';
   return {
     title: r.cleared ? 'ほかほか！' : '保温モード…',

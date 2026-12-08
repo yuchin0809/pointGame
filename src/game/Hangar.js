@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CREW, CREW_BY_ID, UPGRADES, SKILL_TEXT, CREW_MAX_LV, crewLvCost, bossOf, ALLY, allyCost } from './data.js';
 import { Cooker, Onigiri, Veggie, AttrChip, StageTags } from './sprites.js';
+import { sfx } from './sound.js';
 
 export default function Hangar({ save, stage, setStage, onChange, onStart }) {
   const [slot, setSlot] = useState(0); // いま選んでいる席（0=左, 1=右）
@@ -15,6 +16,7 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
     s.coins -= cost;
     fn(s);
     onChange(s);
+    sfx('buy'); // チャリン
   };
 
   const ride = (id) => {
@@ -40,9 +42,14 @@ export default function Hangar({ save, stage, setStage, onChange, onStart }) {
         <Text style={h.sub}>〜 野菜星人から 銀河の食卓を守れ 〜</Text>
       </View>
       <Text style={h.coins}>米 {save.coins} コメ　　ハイスコア {save.best}点</Text>
-      <Pressable style={h.vib} hitSlop={6} onPress={() => onChange({ ...save, vib: save.vib === false })}>
-        <Text style={h.vibText}>振動 {save.vib === false ? 'OFF' : 'ON'}</Text>
-      </Pressable>
+      {/* 振動・効果音・BGM の ON/OFF */}
+      <View style={h.toggles}>
+        {[['vib', '振動'], ['sfx', '効果音'], ['bgm', 'BGM']].map(([k, label]) => (
+          <Pressable key={k} style={[h.vib, save[k] === false && h.toggleOff]} hitSlop={6} onPress={() => onChange({ ...save, [k]: save[k] === false })}>
+            <Text style={h.vibText}>{label} {save[k] === false ? 'OFF' : 'ON'}</Text>
+          </Pressable>
+        ))}
+      </View>
 
       {/* ステージとボス */}
       <View style={h.card}>
@@ -204,6 +211,8 @@ const h = StyleSheet.create({
   sub: { color: '#fff', fontSize: 12, marginTop: 2 },
   coins: { color: '#ffd23f', fontWeight: '800', textAlign: 'center' },
   vib: { alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff44' },
+  toggles: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  toggleOff: { opacity: 0.5 },
   vibText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   card: { backgroundColor: '#ffffff12', borderRadius: 14, padding: 12, gap: 8, borderWidth: 1, borderColor: '#ffffff22' },
   row: { flexDirection: 'row', alignItems: 'center' },

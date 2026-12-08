@@ -10,6 +10,7 @@ import Ready from './Ready.js';
 import Play from './Play.js';
 import { applyResult, resultInfo } from './engine.js';
 import { loadGame, saveGame } from './save.js';
+import { soundSettings, stopMusic } from './sound.js';
 
 export default function Game({ onFinish, continueAd }) {
   const [save, setSave] = useState(null);
@@ -31,6 +32,12 @@ export default function Game({ onFinish, continueAd }) {
     setSave(s);
     saveGame(s);
   };
+
+  // 効果音・BGM の ON/OFF（格納庫で切りかえ）。ゲームを閉じたら曲は止める
+  useEffect(() => {
+    if (save) soundSettings(save);
+  }, [save && save.sfx, save && save.bgm]);
+  useEffect(() => () => stopMusic(), []);
 
   // 出撃したら「つづけて出撃」の印は消す（遊びの途中でアプリを閉じたら、次は格納庫から）
   const start = () => {
