@@ -161,6 +161,8 @@ export default function App() {
   // ゲームに渡す：ready なら「動画でコンティニュー」を出してよい。show(cb) で動画 → 見終わったら cb()
   const contAd = { ready: cont.isLoaded, show: (cb) => { contDone.current = cb; cont.show(); } };
   const toGo = RULES.minExchangePt - s.points;
+  // 勝ったら「つぎへ」、負けたら「もう1回」。shortcut: ゲームの sub（「ステージ3 クリア」）の文字で見分けている。先輩が info に cleared を足したらそれを使う
+  const next = info?.sub?.endsWith('クリア') ? 'つぎへ' : 'もう1回';
   const ground = screen === 'game' ? C.game : screen === 'exchange' ? C.cream : C.yellow;
 
   return (
@@ -273,8 +275,8 @@ export default function App() {
                   <Text style={[T.bold, st.videoBigSub]}>あと{left}回</Text>
                 </Btn>
                 <View style={st.row2}>
-                  <Btn style={st.half} onPress={() => leaveResult('game')} label="つぎへ">
-                    <Text style={[T.display, st.halfText]}>つぎへ</Text>
+                  <Btn style={st.half} onPress={() => leaveResult('game')} label={next}>
+                    <Text style={[T.display, st.halfText]}>{next}</Text>
                   </Btn>
                   <Btn style={[st.half, st.ghost]} shadow="transparent" onPress={() => leaveResult('home')} label="ホームにもどる">
                     <Text style={[T.black, st.halfText]}>ホーム</Text>
