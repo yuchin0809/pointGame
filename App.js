@@ -273,8 +273,8 @@ export default function App() {
                   <Text style={[T.bold, st.videoBigSub]}>あと{left}回</Text>
                 </Btn>
                 <View style={st.row2}>
-                  <Btn style={st.half} onPress={() => leaveResult('game')} label="もう1回あそぶ">
-                    <Text style={[T.display, st.halfText]}>もう1回</Text>
+                  <Btn style={st.half} onPress={() => leaveResult('game')} label="つぎへ">
+                    <Text style={[T.display, st.halfText]}>つぎへ</Text>
                   </Btn>
                   <Btn style={[st.half, st.ghost]} shadow="transparent" onPress={() => leaveResult('home')} label="ホームにもどる">
                     <Text style={[T.black, st.halfText]}>ホーム</Text>
