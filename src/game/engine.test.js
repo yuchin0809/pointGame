@@ -616,4 +616,14 @@ function quietWorld() {
   console.log('味方スキル：OK');
 }
 
+// 20. 音のお願い（sndQ）：ザコを倒す・コメを拾う・ボス撃破で、音の名前が入る（鳴らすのは Play.js と sound.js）
+{
+  const { w } = play(newSave(), 1, { seed: 3 });
+  const heard = new Set(w.sndQ);
+  for (const n of ['pop', 'coin', 'warn', 'finish', 'boss']) assert.ok(heard.has(n), `音「${n}」のお願いが出る`);
+  const files = new Set(['pop', 'coin', 'item', 'buy', 'hit', 'beam', 'warn', 'combo', 'rush', 'super', 'gold', 'rage', 'tick', 'finish', 'boss', 'death', 'revive']);
+  for (const n of heard) assert.ok(files.has(n), `音「${n}」のファイルがある`);
+  console.log(`音のお願い：OK（${[...heard].join(' ')}）`);
+}
+
 console.log('ゲームのテスト：全部OK');

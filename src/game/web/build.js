@@ -15,7 +15,9 @@ await esbuild.build({
   minify: true,
   outfile: join(dist, 'game.js'),
   jsx: 'automatic',
-  loader: { '.js': 'jsx' },
+  loader: { '.js': 'jsx', '.wav': 'file' }, // 音のファイルは dist/ にコピーして、その場所を使う
+  resolveExtensions: ['.web.js', '.js'], // ./audio → audio.web.js（ブラウザ用の音）
+  assetNames: 'sound/[name]-[hash]',
   nodePaths: [join(here, 'node_modules')],
   alias: {
     'react-native': 'react-native-web',

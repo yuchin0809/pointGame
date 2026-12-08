@@ -320,6 +320,8 @@ export const newSave = () => ({
   skills: {}, // 買った味方スキルとレベル { orbit: 1, ... }
   slots: ['ume', null], // 左・右に乗る隊員
   vib: true, // 振動 ON/OFF（格納庫で切りかえ）
+  sfx: true, // 効果音 ON/OFF
+  bgm: true, // BGM ON/OFF
   next: null, // クリアした直後だけ「次に出撃するステージ」が入る（次に開いたとき、格納庫をとばしてすぐ出撃するため）
 });
 

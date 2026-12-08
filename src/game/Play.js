@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import { View, Text, Pressable, PanResponder, StyleSheet } from 'react-native';
 import { createWorld, step, revive, giveUp, orbPositions, AFTER, CONT_WAIT } from './engine.js';
 import { vibrate } from './haptics.js';
+import { playQueue, music, pauseMusic, stopMusic, sfx } from './sound.js';
 import { STAGE, RUSH, MODS, TRAITS, bossOf, tierOf, comboMul } from './data.js';
 import { Cooker, Onigiri, Veggie, Coin, Item, AttrChip, Drone } from './sprites.js';
 
@@ -52,6 +53,7 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
     let last = null;
     let ended = false;
     let wasReady = true;
+    let jingled = false;
     const loop = (now) => {
       const dt = last == null ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -67,8 +69,22 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
         if (vibOn) vibrate(w.buzzQ);
         w.buzzQ.length = 0;
       }
+      // 効果音（sound.js）と BGM：ザコの群れのあいだは道中の曲、ボス戦はボスの曲。
+      // ボス接近の警報・撃破の静寂・クリア・やられたときは曲を止める（効果音とファンファーレを聞かせる）
+      if (w.sndQ.length) {
+        playQueue(w.sndQ);
+        w.sndQ.length = 0;
+      }
+      music(w.phase === 'waves' ? 'stage' : w.phase === 'boss' ? 'boss' : null);
+      pauseMusic(w.adOpen); // コンティニューの動画のあいだは止める
+      if (w.phase === 'clear' && w.phaseT > 0.9 && !jingled) {
+        jingled = true;
+        sfx('jingle_clear');
+      }
       if (w.done && !ended) {
         ended = true;
+        stopMusic();
+        if (!w.done.cleared) sfx('jingle_over');
         onEndRef.current({
           stage, cleared: w.done.cleared, coinsGot: w.coinsGot, bonus: w.bonus, ndBonus: w.ndBonus, score: w.score, kills: w.kills,
           maxCombo: w.maxCombo, rushCount: w.rushCount, goldKilled: w.goldKilled, noDamage: w.hurtCount === 0,
@@ -80,7 +96,11 @@ export default function Play({ width, height, stage, save, onEnd, continueAd }) 
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopMusic(); // プレイ画面を出たら曲は止める
+      pauseMusic(false);
+    };
   }, []);
 
   const w = world.current;
