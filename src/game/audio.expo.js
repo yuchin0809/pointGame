@@ -1,5 +1,4 @@
 // iPhone の音（expo-audio を使う）。sound.js から audio.native.js を通して使う
-// ※ expo-audio が package.json に入るまでは、どこからも読みこまれない（読みこむとアプリが作れなくなるので）
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { SFX_FILES, BGM_FILES } from './soundFiles.js';
 
