@@ -86,6 +86,11 @@ export default function App() {
 
   useEffect(() => { inter.load(); }, [inter.load]);
   useEffect(() => { if (inter.isClosed) inter.load(); }, [inter.isClosed]);
+  useEffect(() => { // 全画面広告も、読み込みに失敗したら1分後にやり直す
+    if (!inter.error) return;
+    const t = setTimeout(inter.load, 60000);
+    return () => clearTimeout(t);
+  }, [inter.error]);
 
   const go = (next) => {
     setMsg('');
@@ -378,6 +383,14 @@ function useReward(unitId, kind, uid, onEarn) {
   const earn = useRef(onEarn);
   earn.current = onEarn; // いつも最新の画面・ポイントで処理するため
   useEffect(() => { if (ad.status === 'closed') ad.load(); }, [ad.status]);
+  // 読み込みに失敗したら少し待ってやり直す（10秒→20秒→40秒…最大5分）。やり直さないとボタンがずっとグレーのまま
+  const tries = useRef(0);
+  useEffect(() => {
+    if (ad.status === 'loaded') tries.current = 0;
+    if (ad.status !== 'error' && ad.status !== 'no-fill') return;
+    const t = setTimeout(ad.load, Math.min(10000 * 2 ** tries.current++, 300000));
+    return () => clearTimeout(t);
+  }, [ad.status]);
   useEffect(() => { if (ad.earnedReward) earn.current(); }, [ad.earnedReward]);
   return { ...ad, isLoaded: ad.status === 'loaded' };
 }
