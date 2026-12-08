@@ -5,6 +5,7 @@ import RealGame from '../../../src/game/Game.js';
 const sample = {
   title: 'ほかほか！',
   sub: 'ステージ1 クリア',
+  cleared: true,
   lines: [
     { label: 'たおした野菜星人', value: '12体' },
     { label: '拾ったコメ', value: '30' },

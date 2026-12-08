@@ -174,7 +174,7 @@ export default function App() {
               <View style={st.head}>
                 <View style={st.logo}>
                   <View style={st.coin}><Text style={[T.display, st.coinP]}>P</Text></View>
-                  <Text style={[T.display, st.logoText]}>PointGame</Text>
+                  <Text style={[T.display, st.logoText]}>ポイ活ゲーム</Text>
                 </View>
                 <Btn style={st.pill} onPress={() => go('exchange')} label="ポイント交換">
                   <Text style={[T.black, st.pillText]}>交換</Text>

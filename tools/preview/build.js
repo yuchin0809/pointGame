@@ -15,9 +15,14 @@ await esbuild.build({
   bundle: true,
   outfile: join(dist, 'app.js'),
   jsx: 'automatic',
-  loader: { '.js': 'jsx' },
+  loader: { '.js': 'jsx', '.wav': 'file' }, // ゲームの音のファイルは dist/sound/ にコピー
+  resolveExtensions: ['.web.js', '.js'], // ./audio → audio.web.js（ブラウザ用の音）
+  assetNames: 'sound/[name]-[hash]',
   nodePaths: [join(here, 'node_modules')],
   alias: {
+    // React は1つだけ使う（アプリ側の node_modules の React と2つになると動かない）
+    react: join(here, 'node_modules/react'),
+    'react-dom': join(here, 'node_modules/react-dom'),
     'react-native': 'react-native-web',
     'react-native-google-mobile-ads': stub('ads.js'),
     'react-native-safe-area-context': stub('safe-area.js'),
@@ -27,7 +32,7 @@ await esbuild.build({
     '@expo-google-fonts/dela-gothic-one': stub('google-fonts.js'),
     '@expo-google-fonts/zen-kaku-gothic-new': stub('google-fonts.js'),
   },
-  define: { 'process.env.NODE_ENV': '"development"', __DEV__: 'true' },
+  define: { 'process.env.NODE_ENV': '"development"', 'process.env.EXPO_PUBLIC_TEST_ADS': '""', __DEV__: 'true' },
   logLevel: 'warning',
   plugins: [{
     // App.js が読むゲームだけ、確認用の入れ物（stubs/game.js）にはさむ

@@ -6,7 +6,7 @@ export async function scheduleDaily() {
   if (!granted) return;
   await Notifications.cancelAllScheduledNotificationsAsync();
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'PointGame', body: '今日のログインボーナスがもらえるよ' },
+    content: { title: 'ポイ活ゲーム', body: '今日のログインボーナスがもらえるよ' },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 19, minute: 0 },
   });
 }
